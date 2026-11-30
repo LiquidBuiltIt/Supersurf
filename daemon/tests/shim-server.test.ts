@@ -33,6 +33,8 @@ function listen(): Promise<void> {
   return new Promise((r) => server.listen(sockPath, r));
 }
 
+let logs: string[] = [];
+
 beforeEach(async () => {
   // .tmp-test is gitignored; on a fresh clone no earlier test file has made it yet.
   const baseDir = path.join(__dirname, '..', '.tmp-test');
@@ -54,7 +56,9 @@ beforeEach(async () => {
     experiments,
     daemon: { configPath: path.join(dir, 'config.json'), port: 5599, version: '9.9.9-test' },
     startWorker: () => { const w = new RecordingWorker(); workers.push(w); return w as any; },
+    log: (m) => logs.push(m),
   });
+  logs = [];
   await listen();
 });
 
@@ -78,6 +82,19 @@ describe('served (the D3 / restart shim-model signal)', () => {
     shim.close();
     await until(() => shimServer.liveCount === 0);
     expect(shimServer.served).toBe(true);
+  });
+});
+
+describe('daemon.log lines', () => {
+  it('logs each refusal, connect and disconnect with the session id', async () => {
+    await newShim({ handshake: { protocol: 9 } }).register();
+    const shim = newShim({ sessionId: 'shim-log' });
+    await shim.register();
+    shim.close();
+    await until(() => logs.some((l) => l.includes('shim disconnected')));
+    expect(logs.some((l) => /shim refused .*Unsupported shim protocol 9/.test(l))).toBe(true);
+    expect(logs).toContainEqual(expect.stringMatching(/^\[ShimServer\] shim connected \(session=shim-log, cid=shim-log#\d+\)$/));
+    expect(logs).toContainEqual(expect.stringMatching(/^\[ShimServer\] shim disconnected \(session=shim-log, cid=shim-log#\d+\)$/));
   });
 });
 

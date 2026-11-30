@@ -93,6 +93,16 @@ describe('UsageMetricsLogger', () => {
     expect(logPath).toContain('metrics-bad_session_name_here-');
   });
 
+  it('writes hosted on every line when given, and omits it when not', () => {
+    const entry = { session_id: 'h', tool: 'status', params: {}, result: 'ok' as const, duration_ms: 1 };
+    const shim = new UsageMetricsLogger('hosted-shim', tempDir, '1.0.0', 'shim');
+    shim.write(entry);
+    expect(JSON.parse(fs.readFileSync(shim.filePath, 'utf-8').trim()).hosted).toBe('shim');
+    const none = new UsageMetricsLogger('hosted-none', tempDir, '1.0.0');
+    none.write(entry);
+    expect('hosted' in JSON.parse(fs.readFileSync(none.filePath, 'utf-8').trim())).toBe(false);
+  });
+
   it('writes valid JSON lines', () => {
     const logger = new UsageMetricsLogger('json-test', tempDir);
 

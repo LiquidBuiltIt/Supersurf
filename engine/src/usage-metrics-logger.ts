@@ -48,12 +48,14 @@ export interface MetricsEntry {
   response_bytes?: number;
   /** Why this connect (re)spawned the daemon: 'not_running' | 'version_mismatch'. Absent when it reused one. */
   daemon_spawn?: string;
+  /** Which server ran this session: 'shim' (engine worker in the daemon) or 'legacy' (the Node server). */
+  hosted?: 'shim' | 'legacy';
 }
 
 export class UsageMetricsLogger {
   readonly filePath: string;
 
-  constructor(sessionId: string, metricsDir?: string, private readonly version = 'unknown') {
+  constructor(sessionId: string, metricsDir?: string, private readonly version = 'unknown', private readonly hosted?: 'shim' | 'legacy') {
     const dir = metricsDir ?? METRICS_DIR;
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const safe = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -61,7 +63,7 @@ export class UsageMetricsLogger {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  write(entry: Omit<MetricsEntry, 'ts' | 'version'>, response?: unknown): void {
+  write(entry: Omit<MetricsEntry, 'ts' | 'version' | 'hosted'>, response?: unknown): void {
     let response_bytes: number | undefined;
     if (response !== undefined) {
       try {
@@ -77,6 +79,7 @@ export class UsageMetricsLogger {
     const line = JSON.stringify({
       ts: new Date().toISOString(),
       version: this.version,
+      ...(this.hosted ? { hosted: this.hosted } : {}),
       ...entry,
       ...(response_bytes !== undefined ? { response_bytes } : {}),
       params: redactParams(entry.params),

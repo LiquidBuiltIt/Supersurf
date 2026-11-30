@@ -149,6 +149,7 @@ export class ShimServer {
   /** Take over `socket` after its first line, `hs`, was `shim_register`. `rest` is what was already read after that line. */
   accept(socket: net.Socket, hs: any, rest: Buffer): void {
     const refuse = (reason: string): void => {
+      this.log(`shim refused (session=${JSON.stringify(hs?.sessionId)}): ${reason}`);
       socket.write(JSON.stringify({ type: 'shim_reject', reason }) + '\n');
       socket.end();
     };
@@ -179,6 +180,7 @@ export class ShimServer {
     socket.on('data', feed);
     socket.on('error', () => {});
     socket.on('close', () => {
+      this.log(`shim disconnected (session=${sessionId}, cid=${cid})`);
       this.rejectPending(conn, 'The shim connection closed');
       if (this.live.get(sessionId) === conn) this.live.delete(sessionId);
       if (this.conns.get(cid) !== conn) return;
@@ -195,6 +197,7 @@ export class ShimServer {
     worker.postMessage({ t: 'open', cid, config: inputs, ...resume, ...(th ? { toolsHash: th } : {}) });
     socket.write(JSON.stringify({ type: 'shim_ack', protocol: 1, version: this.opts.daemon.version }) + '\n');
     this._served = true;
+    this.log(`shim connected (session=${sessionId}, cid=${cid}${offer?.length ? `, resume=${offer.length}` : ''})`);
     // The shim's own path for `restart`: an absolute string of at most 4096 chars, else ignored (a stored value stays).
     if (typeof hs.bin === 'string' && hs.bin.length <= 4096 && path.isAbsolute(hs.bin)) this._lastBin = hs.bin;
     if (rest.length) feed(rest);
