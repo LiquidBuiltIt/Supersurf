@@ -1233,12 +1233,19 @@ describe('AgentSession', () => {
       await backend.initialize(makeMockServer(), {});
     });
 
+    it('a worker-hosted (shim) session logs hosted: shim', async () => {
+      const { UsageMetricsLogger } = await import('../src/usage-metrics-logger');
+      (host as { workerHosted?: boolean }).workerHosted = true;
+      await backend.callTool('connect', { username: 'audit-shim' });
+      expect(UsageMetricsLogger).toHaveBeenCalledWith('audit-shim', undefined, '0.1.0', 'shim');
+    });
+
     it('connect creates a metrics logger and logs the connect call', async () => {
       const { UsageMetricsLogger } = await import('../src/usage-metrics-logger');
 
       await backend.callTool('connect', { username: 'audit-test' });
 
-      expect(UsageMetricsLogger).toHaveBeenCalledWith('audit-test', undefined, '0.1.0');
+      expect(UsageMetricsLogger).toHaveBeenCalledWith('audit-test', undefined, '0.1.0', 'legacy');
       expect(mockMetricsWrite).toHaveBeenCalledWith(
         expect.objectContaining({
           session_id: 'audit-test',
@@ -1380,7 +1387,7 @@ describe('AgentSession', () => {
 
       const result2 = await backend.callTool('connect', { username: 'fail-test' }, { rawResult: true });
       expect(result2.success).toBe(false);
-      expect(UsageMetricsLogger).toHaveBeenCalledWith('fail-test', undefined, '0.1.0');
+      expect(UsageMetricsLogger).toHaveBeenCalledWith('fail-test', undefined, '0.1.0', 'legacy');
       expect(mockMetricsWrite).toHaveBeenCalledWith(
         expect.objectContaining({
           tool: 'connect',

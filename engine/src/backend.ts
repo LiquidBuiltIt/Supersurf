@@ -98,7 +98,7 @@ export class AgentSession implements AgentSessionAPI {
   async resume(entry: ResumeEntry): Promise<boolean> {
     const metricsEnabled = this.config.configService?.get().logging.usage_metrics ?? false;
     if (!this.metricsLogger && metricsEnabled) {
-      this.metricsLogger = new UsageMetricsLogger(entry.id, undefined, this.host.packageVersion);
+      this.metricsLogger = new UsageMetricsLogger(entry.id, undefined, this.host.packageVersion, this.host.workerHosted ? 'shim' : 'legacy');
     }
     return onResume(this, entry);
   }
@@ -261,7 +261,7 @@ export class AgentSession implements AgentSessionAPI {
       // The logger captures the connect call itself, so this must run before the handler.
       const metricsEnabled = this.config.configService?.get().logging.usage_metrics ?? false;
       if (name === 'connect' && !this.metricsLogger && rawArguments.username && metricsEnabled) {
-        this.metricsLogger = new UsageMetricsLogger(String(rawArguments.username), undefined, this.host.packageVersion);
+        this.metricsLogger = new UsageMetricsLogger(String(rawArguments.username), undefined, this.host.packageVersion, this.host.workerHosted ? 'shim' : 'legacy');
       }
 
       let result: any;

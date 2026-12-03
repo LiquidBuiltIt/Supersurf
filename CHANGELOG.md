@@ -41,6 +41,9 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 ## Unreleased
 
+- feat: **`daemon.log` now records every shim session.** Each `shim_register` that is accepted, each refusal (with its reason) and each disconnect gets one `[ShimServer]` line with the session id and the connection id.
+- feat: **Usage-metrics lines now say which server ran the session.** Each line carries `hosted`: `shim` for a new-server session, `legacy` for the Node server.
+
 ## 4.2.0 — 2026-11-28
 
 *A new SuperSurf server you can switch on (`server.legacy: false`), and daemon restarts that keep your session on Linux. Nothing changes until you turn it on. Plus crash and race fixes for the daemon. 40 changes.*
