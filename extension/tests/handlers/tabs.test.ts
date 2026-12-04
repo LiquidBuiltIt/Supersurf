@@ -302,6 +302,58 @@ describe('TabHandlers', () => {
     });
   });
 
+  describe('new tab when the last-focused window is a popup', () => {
+    // Fake Chrome: a tab with no windowId lands in the last-focused window,
+    // and tabs.group throws for a tab in a popup window.
+    function fakeWindows(wins: { id: number; type: string }[]) {
+      const focusOrder = [...wins];
+      const tabWindow = new Map<number, number>();
+      let nextTabId = 500;
+      const newTab = (url: string, windowId: number) => {
+        const id = nextTabId++;
+        tabWindow.set(id, windowId);
+        return { id, index: 0, windowId, title: 'New Tab', url };
+      };
+      mockChrome.windows.getLastFocused = vi.fn(async (q?: { windowTypes?: string[] }) => {
+        const w = focusOrder.find((w) => !q?.windowTypes || q.windowTypes.includes(w.type));
+        if (!w) throw new Error('No last-focused window');
+        return w;
+      });
+      mockChrome.windows.create = vi.fn(async (opts: { url: string; type: string }) => {
+        const w = { id: 100 + focusOrder.length, type: opts.type };
+        focusOrder.unshift(w);
+        return { ...w, tabs: [newTab(opts.url, w.id)] };
+      });
+      mockChrome.tabs.create.mockImplementation(async (opts: { url: string; windowId?: number }) =>
+        newTab(opts.url, opts.windowId ?? focusOrder[0].id));
+      mockChrome.tabs.group.mockImplementation(async (opts: { tabIds: number[]; groupId?: number }) => {
+        const w = focusOrder.find((w) => w.id === tabWindow.get(opts.tabIds[0]));
+        if (w?.type !== 'normal') throw new Error('Tabs can only be moved to and from normal windows.');
+        return opts.groupId ?? 9001;
+      });
+      return tabWindow;
+    }
+
+    it('opens the tab in the last-focused normal window and groups it', async () => {
+      const tabWindow = fakeWindows([{ id: 7, type: 'popup' }, { id: 1, type: 'normal' }]);
+
+      const result = await tabs.createTab({ url: 'https://example.com', _sessionId: 'agent-a' });
+
+      expect(tabWindow.get(result.attachedTab.id)).toBe(1);
+      expect(result.attachedTab.groupId).toBe(9001);
+    });
+
+    it('opens a new normal window when only popups are open', async () => {
+      const tabWindow = fakeWindows([{ id: 7, type: 'popup' }]);
+
+      const result = await tabs.createTab({ url: 'https://example.com', _sessionId: 'agent-a' });
+
+      expect(mockChrome.windows.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'normal', url: 'https://example.com' }));
+      expect(tabWindow.get(result.attachedTab.id)).not.toBe(7);
+      expect(result.attachedTab.groupId).toBe(9001);
+    });
+  });
+
   describe('closeTab()', () => {
     it('closes the currently attached tab when no index specified', async () => {
       // First attach a tab
