@@ -1,0 +1,179 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit:
+    name: unit (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [shared, engine, daemon, server, cli, extension, scripts, shim]
+    steps:
+      - name: Throwaway TMPDIR
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t"
+          echo "TMPDIR=$RUNNER_TEMP/t" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/shim/go.mod
+          cache: false # no go.sum: the shim is stdlib only
+      - name: Chrome for Testing
+        id: chrome
+        # setup-chrome@v1 with `stable` installed the branded .deb, so fetch the CfT build directly.
+        run: |
+          set -euo pipefail
+          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | jq -r '.channels.Stable.downloads.chrome[] | select(.platform == "linux64") | .url')
+          curl -fsSL "$url" -o "$RUNNER_TEMP/cft.zip"
+          unzip -q "$RUNNER_TEMP/cft.zip" -d "$RUNNER_TEMP/cft"
+          echo "chrome-path=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_OUTPUT"
+      - name: Point SuperSurf at Chrome for Testing
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          set -euo pipefail
+          ver=$("$CHROME" --version); echo "$ver"; case "$ver" in *'for Testing'*) ;; *) echo 'not a Chrome for Testing build' >&2; exit 1 ;; esac
+          # findChromiumBinary() (daemon/src/profiles/chrome.ts) and the resume-e2e rig check fixed
+          # paths before PATH, and the image ships branded Chrome there (it drops --load-extension).
+          # Shadow the first path each one checks; --no-sandbox because the runner blocks user namespaces.
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$CHROME" > "$RUNNER_TEMP/chromium-wrapper"
+          sudo install -D -m 0755 "$RUNNER_TEMP/chromium-wrapper" /usr/bin/chromium
+          sudo install -D -m 0755 "$RUNNER_TEMP/chromium-wrapper" /usr/lib/chromium/chromium
+      - run: npm ci
+      - run: npm run build
+      - name: npm run test.${{ matrix.suite }}
+        run: npm run "test.${{ matrix.suite }}"
+      - name: Fail on a dirty working tree
+        run: |
+          set -euo pipefail
+          dirty=$(git status --porcelain)
+          if [ -n "$dirty" ]; then
+            echo "The run changed tracked or untracked files (stale extension/dist?):"
+            echo "$dirty"
+            exit 1
+          fi
+      - name: Upload throwaway dirs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-unit-${{ matrix.suite }}
+          path: ${{ runner.temp }}/t
+          retention-days: 3
+          if-no-files-found: ignore
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Throwaway TMPDIR
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t"
+          echo "TMPDIR=$RUNNER_TEMP/t" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/shim/go.mod
+          cache: false # no go.sum: the shim is stdlib only
+      - name: Chrome for Testing
+        id: chrome
+        # setup-chrome@v1 with `stable` installed the branded .deb, so fetch the CfT build directly.
+        run: |
+          set -euo pipefail
+          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | jq -r '.channels.Stable.downloads.chrome[] | select(.platform == "linux64") | .url')
+          curl -fsSL "$url" -o "$RUNNER_TEMP/cft.zip"
+          unzip -q "$RUNNER_TEMP/cft.zip" -d "$RUNNER_TEMP/cft"
+          echo "chrome-path=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_OUTPUT"
+      - name: Point SuperSurf at Chrome for Testing
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          set -euo pipefail
+          ver=$("$CHROME" --version); echo "$ver"; case "$ver" in *'for Testing'*) ;; *) echo 'not a Chrome for Testing build' >&2; exit 1 ;; esac
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$CHROME" > "$RUNNER_TEMP/chromium-wrapper"
+          sudo install -D -m 0755 "$RUNNER_TEMP/chromium-wrapper" /usr/bin/chromium
+          sudo install -D -m 0755 "$RUNNER_TEMP/chromium-wrapper" /usr/lib/chromium/chromium
+      - run: npm ci
+      - run: npm run build
+      - run: npm run smoke.register
+      - run: npm run smoke.hints
+      - run: npm run smoke.parallel
+      - run: npm run smoke.restart
+      - name: Fail on a dirty working tree
+        run: |
+          set -euo pipefail
+          dirty=$(git status --porcelain)
+          if [ -n "$dirty" ]; then
+            echo "The run changed tracked or untracked files (stale extension/dist?):"
+            echo "$dirty"
+            exit 1
+          fi
+      - name: Upload throwaway dirs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-smoke
+          path: ${{ runner.temp }}/t
+          retention-days: 3
+          if-no-files-found: ignore
+
+  clients:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Throwaway TMPDIR
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/t"
+          echo "TMPDIR=$RUNNER_TEMP/t" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+      - run: npm ci
+      - run: npm run build
+      - name: Load and list in each MCP client
+        run: ci/clients/run.sh
+      - name: Fail on a dirty working tree
+        run: |
+          set -euo pipefail
+          dirty=$(git status --porcelain)
+          if [ -n "$dirty" ]; then
+            echo "The run changed tracked or untracked files (stale extension/dist?):"
+            echo "$dirty"
+            exit 1
+          fi
+      - name: Upload throwaway dirs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-clients
+          path: ${{ runner.temp }}/t
+          retention-days: 3
+          if-no-files-found: ignore

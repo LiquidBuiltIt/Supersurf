@@ -127,7 +127,8 @@ function cdpSession(wsUrl: string) {
         awaitPromise: true,
       });
       if (res.result?.exceptionDetails) {
-        fail(`page threw: ${res.result.exceptionDetails.text}`);
+        const d = res.result.exceptionDetails;
+        fail(`page threw: ${d.exception?.description ?? d.text}`);
       }
       return res.result?.result?.value as T;
     },
@@ -219,7 +220,10 @@ async function main(): Promise<void> {
 
   // The page state alone is not proof — assert the binding actually landed.
   const targets = JSON.parse(await cdpHttp(cdpPort, '/json/list', 'GET'));
-  const worker = targets.find((t: { type: string }) => t.type === 'service_worker');
+  // Chrome for Testing runs built-in extensions with their own workers, so match ours by its path.
+  const worker = targets.find(
+    (t: { type: string; url: string }) => t.type === 'service_worker' && t.url.endsWith('/dist/background.js'),
+  );
   if (!worker) fail('the extension service worker is not running.');
 
   const workerSession = cdpSession(worker.webSocketDebuggerUrl);

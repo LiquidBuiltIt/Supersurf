@@ -468,7 +468,19 @@ export class TabHandlers {
     const activate = params.activate !== false;
     const stealth = params.stealth || false;
 
-    const tab = await this.browser.tabs.create({ url, active: activate });
+    // Chrome puts an unplaced tab in the last-focused window, and a popup cannot hold a tab group.
+    const wins = (this.browser as any).windows;
+    let tab: chrome.tabs.Tab;
+    if (wins?.getLastFocused && wins?.create) {
+      const win = await wins.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+      if (win) {
+        tab = await this.browser.tabs.create({ url, active: activate, windowId: win.id });
+      } else {
+        tab = (await wins.create({ type: 'normal', url, focused: activate })).tabs[0];
+      }
+    } else {
+      tab = await this.browser.tabs.create({ url, active: activate });
+    }
 
     s.attachedTabId = tab.id!;
     s.stealthMode = stealth;
