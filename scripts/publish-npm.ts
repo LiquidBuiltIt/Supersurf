@@ -14,16 +14,17 @@ export const NPM_PACKAGES = [
   { dir: 'server', name: 'supersurf-mcp' },
 ];
 
-/** `npm publish` in each package directory, in order; the first failure throws and later packages are not published. */
-export function publishNpmPackages(
+/** `npm publish` one package unless `name@version` is already on npm (a re-run resumes). A failed publish throws. */
+export function publishNpmPackage(
   root: string,
+  pkg: (typeof NPM_PACKAGES)[number],
+  version: string,
   exec: (cmd: string, cwd: string) => void = (cmd, cwd) => void execSync(cmd, { cwd, stdio: 'inherit' }),
-  onPublished: (name: string) => void = () => {},
-): void {
-  for (const p of NPM_PACKAGES) {
-    exec('npm publish', resolve(root, p.dir));
-    onPublished(p.name);
-  }
+  state: (name: string, version: string) => 'published' | 'unpublished' = npmPublishState,
+): 'published' | 'skipped' {
+  if (state(pkg.name, version) === 'published') return 'skipped';
+  exec('npm publish', resolve(root, pkg.dir));
+  return 'published';
 }
 
 /**
