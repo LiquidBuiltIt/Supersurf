@@ -127,7 +127,8 @@ function cdpSession(wsUrl: string) {
         awaitPromise: true,
       });
       if (res.result?.exceptionDetails) {
-        fail(`page threw: ${res.result.exceptionDetails.text}`);
+        const d = res.result.exceptionDetails;
+        fail(`page threw: ${d.exception?.description ?? d.text}`);
       }
       return res.result?.result?.value as T;
     },
@@ -221,6 +222,7 @@ async function main(): Promise<void> {
   const targets = JSON.parse(await cdpHttp(cdpPort, '/json/list', 'GET'));
   const worker = targets.find((t: { type: string }) => t.type === 'service_worker');
   if (!worker) fail('the extension service worker is not running.');
+  console.log(`  service workers: ${targets.filter((t: { type: string }) => t.type === 'service_worker').map((t: { url: string }) => t.url).join(', ')}`);
 
   const workerSession = cdpSession(worker.webSocketDebuggerUrl);
   await workerSession.ready;
