@@ -38,10 +38,14 @@ jobs:
           cache: false # no go.sum: the shim is stdlib only
       - name: Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@v1
-        with:
-          chrome-version: stable
-          install-dependencies: true
+        # setup-chrome@v1 with `stable` installed the branded .deb, so fetch the CfT build directly.
+        run: |
+          set -euo pipefail
+          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | jq -r '.channels.Stable.downloads.chrome[] | select(.platform == "linux64") | .url')
+          curl -fsSL "$url" -o "$RUNNER_TEMP/cft.zip"
+          unzip -q "$RUNNER_TEMP/cft.zip" -d "$RUNNER_TEMP/cft"
+          echo "chrome-path=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_OUTPUT"
       - name: Point SuperSurf at Chrome for Testing
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
@@ -96,10 +100,14 @@ jobs:
           cache: false # no go.sum: the shim is stdlib only
       - name: Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@v1
-        with:
-          chrome-version: stable
-          install-dependencies: true
+        # setup-chrome@v1 with `stable` installed the branded .deb, so fetch the CfT build directly.
+        run: |
+          set -euo pipefail
+          url=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | jq -r '.channels.Stable.downloads.chrome[] | select(.platform == "linux64") | .url')
+          curl -fsSL "$url" -o "$RUNNER_TEMP/cft.zip"
+          unzip -q "$RUNNER_TEMP/cft.zip" -d "$RUNNER_TEMP/cft"
+          echo "chrome-path=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_OUTPUT"
       - name: Point SuperSurf at Chrome for Testing
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
