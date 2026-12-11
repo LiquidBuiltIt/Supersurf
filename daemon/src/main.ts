@@ -514,7 +514,14 @@ async function main(): Promise<void> {
         every: (fn, ms) => { const t = setInterval(fn, ms); t.unref(); return { stop: () => clearInterval(t) }; },
         log: (m) => logger.log(m),
         onSnapshot: fault === 'resume-kill-browser'
-          ? (snap) => { for (const b of snap.browsers) { try { process.kill(b.pid, 'SIGKILL'); } catch {} } }
+          ? (snap) => {
+            for (const b of snap.browsers) { try { process.kill(b.pid, 'SIGKILL'); } catch {} }
+            // SIGKILL is async: wait (2 s max) until each browser is gone or a zombie, or the adopt check races it.
+            const until = Date.now() + 2000;
+            for (const b of snap.browsers) {
+              while (Date.now() < until && browserMatches(b.pid, b.profile)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+            }
+          }
           : undefined,
       }, {
         viaPoll: res.viaPoll,
