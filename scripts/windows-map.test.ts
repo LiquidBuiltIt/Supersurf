@@ -17,6 +17,18 @@ describe('candidates', () => {
     expect(out.failing).toEqual(['shared/tests/c.test.ts']);
   });
 
+  it('lists a file whose tests all skipped (or that has none) as failing, not passed', () => {
+    const out = candidates({
+      shared: { testResults: [
+        { name: '/repo/shared/tests/s.test.ts', status: 'passed', assertionResults: [{ status: 'skipped' }, { status: 'todo' }] },
+        { name: '/repo/shared/tests/e.test.ts', status: 'passed', assertionResults: [] },
+        { name: '/repo/shared/tests/m.test.ts', status: 'passed', assertionResults: [{ status: 'skipped' }, { status: 'passed' }] },
+      ] },
+    }, root);
+    expect(out.allow).toEqual({ shared: ['tests/m.test.ts'] });
+    expect(out.failing).toEqual(['shared/tests/e.test.ts (all skipped)', 'shared/tests/s.test.ts (all skipped)']);
+  });
+
   it('lists a package with no report as failing as a whole', () => {
     expect(candidates({ daemon: null }, root)).toEqual({ allow: {}, failing: ['daemon/* (no report)'] });
   });
