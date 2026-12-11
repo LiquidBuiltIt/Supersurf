@@ -44,17 +44,20 @@ describe('release asset names are the same on all three sides', () => {
 /**
  * The npx pin makes a version number load-bearing: a binary compiled at an
  * already-published version shells out to the package that release exists to
- * replace. The refusal must live in the release path, never in cli/build.ts —
- * between releases the repo version IS the published version, so a build-time
- * check would refuse (or warn on) every routine dev compile.
+ * replace. Each package's state is asked per publish step (a re-run skips what
+ * is already on npm), and never in cli/build.ts — between releases the repo
+ * version IS the published version, so a build-time check would refuse (or warn
+ * on) every routine dev compile.
  */
-describe('the release path refuses an already-published version', () => {
+describe('the release path asks npm per package', () => {
   const publish = read('scripts/publish.ts');
   const npm = read('scripts/publish-npm.ts');
 
-  it('preflight asks npm about every published package (daemon and server)', () => {
+  it('preflight and each publish step ask npm about the package (daemon and server)', () => {
     expect(npm).toMatch(/npm view \$\{name\}@\$\{version\}/);
     expect(publish).toMatch(/for \(const pkg of NPM_PACKAGES\)[\s\S]*npmPublishState\(pkg\.name, version\)/);
+    expect(publish).toContain('publishNpmPackage(root, pkg, version');
+    expect(publish).not.toContain('is already published');
     expect(npm).toContain("name: 'supersurf-daemon'");
     expect(npm).not.toMatch(/supersurf-(server|shim)/);
     expect(npm).toContain("name: 'supersurf-mcp'");
@@ -72,16 +75,23 @@ describe('the release path refuses an already-published version', () => {
   });
 });
 
-describe('publish runs the test suite before anything leaves the machine', () => {
-  it('main() gates on runReleaseTests after preflight, before --dry exits and before any push or npm publish', () => {
+describe('publish waits for CI before anything is published', () => {
+  it('main() builds the shim binaries and exits for --dry before any push; wait-ci runs before publish and tag push', () => {
     const publish = read('scripts/publish.ts');
     const main = publish.slice(publish.indexOf('async function main()'));
     const at = (s: string) => main.indexOf(s);
-    const gate = at('await runReleaseTests(root');
-    expect(gate).toBeGreaterThan(at('await preflight()'));
-    expect(gate).toBeLessThan(at('if (isDry)'));
-    expect(gate).toBeLessThan(at('pushToGitHub('));
-    expect(gate).toBeLessThan(at('publishNpm()'));
+    expect(at('await preflight()')).toBeLessThan(at('prepareShimBinaries()'));
+    expect(at('prepareShimBinaries()')).toBeLessThan(at('if (isDry)'));
+    expect(at('if (isDry)')).toBeLessThan(at('const handlers'));
+    expect(at("'push-main': pushMain")).toBeLessThan(at("'wait-ci': waitCi"));
+  });
+
+  it('the local test gate runs only under --skip-ci-wait', () => {
+    const publish = read('scripts/publish.ts');
+    const fn = publish.slice(publish.indexOf('async function waitCi()'));
+    expect(fn.indexOf('if (skipCiWait)')).toBeLessThan(fn.indexOf('await runReleaseTests(root)'));
+    expect(fn.indexOf('await runReleaseTests(root)')).toBeLessThan(fn.indexOf('waitForCi('));
+    expect(publish.match(/runReleaseTests\(root/g)).toHaveLength(1);
   });
 
   it('preflight checks no shim package or pin: the shim ships inside supersurf-mcp', () => {

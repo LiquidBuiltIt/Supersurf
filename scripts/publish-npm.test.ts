@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { join, resolve } from 'path';
 import { tmpdir } from 'os';
-import { NPM_PACKAGES, npmPublishState, publishNpmPackages, prepareShimBinaries } from './publish-npm';
+import { NPM_PACKAGES, npmPublishState, publishNpmPackage, prepareShimBinaries } from './publish-npm';
 import type { GoRun } from './shim-build';
 
 describe('NPM_PACKAGES', () => {
@@ -14,25 +14,23 @@ describe('NPM_PACKAGES', () => {
   });
 });
 
-describe('publishNpmPackages', () => {
-  it('runs npm publish in each package directory, in order', () => {
+describe('publishNpmPackage', () => {
+  const [daemon] = NPM_PACKAGES;
+  it('runs npm publish in the package directory when the version is not on npm', () => {
     const calls: [string, string][] = [];
-    publishNpmPackages('/r', (cmd, cwd) => calls.push([cmd, cwd]));
-    expect(calls).toEqual([
-      ['npm publish', resolve('/r', 'daemon')],
-      ['npm publish', resolve('/r', 'server')],
-    ]);
+    expect(publishNpmPackage('/r', daemon, '4.3.0', (cmd, cwd) => calls.push([cmd, cwd]), () => 'unpublished')).toBe('published');
+    expect(calls).toEqual([['npm publish', resolve('/r', 'daemon')]]);
   });
 
-  it('stops at the first failure so a dependent is never published before its dependency', () => {
+  it('skips a package already on npm at that version, so a re-run resumes', () => {
     const calls: string[] = [];
-    expect(() =>
-      publishNpmPackages('/r', (_cmd, cwd) => {
-        calls.push(cwd);
-        if (cwd.endsWith('daemon')) throw new Error('403');
-      }),
-    ).toThrow('403');
-    expect(calls).toEqual([resolve('/r', 'daemon')]);
+    expect(publishNpmPackage('/r', daemon, '4.3.0', (_c, cwd) => calls.push(cwd), (n, v) => (n === 'supersurf-daemon' && v === '4.3.0' ? 'published' : 'unpublished'))).toBe('skipped');
+    expect(calls).toEqual([]);
+  });
+
+  it('lets a failed publish and an unverifiable registry state throw', () => {
+    expect(() => publishNpmPackage('/r', daemon, '4.3.0', () => { throw new Error('403'); }, () => 'unpublished')).toThrow('403');
+    expect(() => publishNpmPackage('/r', daemon, '4.3.0', () => {}, () => { throw new Error('ENOTFOUND'); })).toThrow('ENOTFOUND');
   });
 });
 
@@ -94,16 +92,15 @@ describe('publish.ts wiring', () => {
   const main = src.slice(src.indexOf('async function main()'));
   const at = (s: string) => main.indexOf(s);
 
-  it('builds the shim binaries after the tests and before --dry exits, any push or any npm publish', () => {
+  it('builds the shim binaries after pre-flight and before --dry exits, any push or any npm publish', () => {
     const prep = at('prepareShimBinaries(');
-    expect(prep).toBeGreaterThan(at('await runReleaseTests(root'));
+    expect(prep).toBeGreaterThan(at('await preflight()'));
     expect(prep).toBeLessThan(at('if (isDry)'));
-    expect(prep).toBeLessThan(at('pushToGitHub('));
-    expect(prep).toBeLessThan(at('publishNpm()'));
+    expect(prep).toBeLessThan(at('const handlers'));
   });
 
-  it('publishes through publishNpmPackages, not an inline package list', () => {
-    expect(src).toContain('publishNpmPackages(root');
+  it('publishes through publishNpmPackage, not an inline package list', () => {
+    expect(src).toContain('publishNpmPackage(root');
     expect(src).not.toContain("['daemon', 'server']");
   });
 

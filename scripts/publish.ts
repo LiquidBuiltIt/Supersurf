@@ -7,21 +7,24 @@
  *   2. Run `npm run cws.auth` once to set up CWS credentials
  *
  * Usage:
- *   npm run publish               # full release: github + npm + cws
- *   npm run publish -- --dry      # pre-flight checks + npm test, no publishing
- *   npm run publish -- --no-github # skip git push, publish npm + cws only
+ *   npm run publish                  # full release: github + npm + cws
+ *   npm run publish -- --dry         # pre-flight checks + shim build + npm publish --dry-run, pushes nothing
+ *   npm run publish -- --no-release  # everything except the GitHub release
+ *   npm run publish -- --skip-ci-wait # run `npm test` locally instead of waiting for CI (loud warning)
  *
- * Pipeline:
- *   1. Check CWS auth (.cws-token + token refresh)
- *   2. Check HEAD is a version-bump commit + clean working tree
- *   3. npm test (build + unit + smokes; port 5555 must be free)
- *   4. Create git tag (idempotent — skipped if tag already on HEAD)
- *   5. git push && git push --tags (deletes local tag if push fails)
- *   6. Build the four shim binaries into server/bin (before any push), then
- *      npm publish daemon, server in that order
- *   7. Compile the four supersurf binaries, create the GitHub release, upload
- *      them as assets (docs/install.sh downloads these)
- *   8. Build extension zip + upload + publish to CWS
+ * Pipeline (STEPS in publish-ci.ts; a re-run resumes at the first incomplete step):
+ *   0. Pre-flight: CWS auth, npm login, branch is main, clean tree, HEAD is a bump commit
+ *      (HEAD^ == origin/main, or HEAD == origin/main on a re-run) touching only bump files.
+ *      Then build the four shim binaries and `npm publish --dry-run` both packages.
+ *   1. push-main       git push origin main
+ *   2. wait-ci         poll the check runs of HEAD until the 8 `unit` runs are green
+ *   3. tag             git tag v<ver> (skipped if already on HEAD)
+ *   4. publish-daemon  npm publish (skipped if already on npm)
+ *   5. publish-server  npm publish (skipped if already on npm)
+ *   6. push-tag        git push origin refs/tags/v<ver> (that one tag, never --tags)
+ *   7. github-release  compile the four supersurf binaries, create the release, upload them
+ *                      (docs/install.sh downloads these)
+ *   8. cws             build extension zip + upload + publish to CWS
  *
  * Tags are created here, not by version.bump, so they only exist for versions
  * that were actually shipped.
@@ -29,9 +32,10 @@
 
 import { readFileSync, existsSync, statSync, createReadStream } from 'fs';
 import { resolve } from 'path';
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import { runReleaseTests } from './release-gate';
-import { NPM_PACKAGES, npmPublishState, publishNpmPackages, prepareShimBinaries } from './publish-npm';
+import { NPM_PACKAGES, npmPublishState, publishNpmPackage, prepareShimBinaries } from './publish-npm';
+import { STEPS, waitForCi, nonBumpFiles, type StepName } from './publish-ci';
 
 // ── ANSI ─────────────────────────────────────────────────────
 
@@ -79,23 +83,22 @@ const cliBuildDir = resolve(root, 'cli', 'build');
 // every install command already published.
 const BINARY_TARGETS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'];
 const isDry = process.argv.includes('--dry');
-const noGithub = process.argv.includes('--no-github');
+const noRelease = process.argv.includes('--no-release');
+const skipCiWait = process.argv.includes('--skip-ci-wait');
+if (process.argv.includes('--no-github')) {
+  console.error('--no-github was renamed --no-release: it now skips only the GitHub release (main is still pushed, CI awaited, the tag pushed).');
+  process.exit(1);
+}
 
 const git = (cmd: string) => execSync(cmd, { cwd: root, encoding: 'utf8' }).trim();
 const run = (cmd: string) => execSync(cmd, { cwd: root, stdio: 'inherit' });
 
 // ── Result tracking ──────────────────────────────────────────
 
-type Step = 'github' | 'github:release' | 'npm:supersurf' | 'cws';
-const results: Record<Step, 'pending' | 'success' | 'failed' | 'skipped'> = {
-  'github': 'pending',
-  'github:release': 'pending',
-  'npm:supersurf': 'pending',
-  'cws': 'pending',
-};
+const results = Object.fromEntries(STEPS.map((s) => [s, 'pending'])) as Record<StepName, 'pending' | 'success' | 'failed' | 'skipped'>;
 const errors: Record<string, string> = {};
 
-function recordFailure(step: Step, error: unknown) {
+function recordFailure(step: StepName, error: unknown) {
   results[step] = 'failed';
   errors[step] = error instanceof Error ? error.message : String(error);
   fail(`${step}: ${errors[step]}`);
@@ -211,10 +214,15 @@ async function preflight(): Promise<{ version: string; cwsToken: string; clientI
     process.exit(1);
   }
 
-  // 3. Git checks (skipped with --no-github)
-  if (noGithub) {
-    warn('--no-github: skipping git checks');
-  } else {
+  // 3. Git checks
+  {
+    const branch = git('git rev-parse --abbrev-ref HEAD');
+    if (branch !== 'main') {
+      console.error(`\n${red}Releases run on main, but the current branch is "${branch}".${reset}\n`);
+      process.exit(1);
+    }
+    ok('On main');
+
     const status = git('git status --porcelain');
     if (status) {
       console.error(`\n${red}Working tree is dirty.${reset} Stage your changes and run version.bump first:`);
@@ -255,6 +263,26 @@ async function preflight(): Promise<{ version: string; cwsToken: string; clientI
     } else {
       ok(`No conflicting tag for v${versionMatch[1]}`);
     }
+
+    // The bump commit is pushed first and CI runs on it, so HEAD must be exactly one commit on top of
+    // origin/main (first run) or already origin/main (re-run after a partial failure).
+    execSync('git fetch origin', { cwd: root, stdio: 'ignore' });
+    const originMain = git('git rev-parse origin/main');
+    if (headSha !== originMain && git('git rev-parse HEAD^') !== originMain) {
+      console.error(`\n${red}HEAD is not a single bump commit on top of origin/main.${reset}`);
+      console.error(`  origin/main: ${originMain.slice(0, 8)}`);
+      console.error(`  Pull or rebase so the bump commit is the only commit not on origin/main.\n`);
+      process.exit(1);
+    }
+    ok(headSha === originMain ? 'HEAD is origin/main (re-run)' : 'HEAD is one commit ahead of origin/main');
+
+    const extra = nonBumpFiles(git('git diff --name-only HEAD^ HEAD').split('\n').filter(Boolean));
+    if (extra.length) {
+      console.error(`\n${red}The bump commit touches files a bump may not touch:${reset}`);
+      console.error(`${dim}${extra.join('\n')}${reset}\n`);
+      process.exit(1);
+    }
+    ok('Bump commit touches only bump files');
   }
 
   // 4. Verify package versions match
@@ -276,94 +304,72 @@ async function preflight(): Promise<{ version: string; cwsToken: string; clientI
   }
   ok(`All packages at v${version}`);
 
-  // 5. The version must not already be on npm.
-  //
-  // This lives here rather than in cli/build.ts on purpose. Between releases
-  // the repo version IS the published version, so a build-time refusal would
-  // break every routine dev compile, and a build-time warning would fire on
-  // every one of them and train people to ignore it. Only the release path can
-  // tell the difference.
-  //
-  // The stake is the npx pin: a binary compiled at an already-published version
-  // shells out to that published package, which is the one this release exists
-  // to replace.
-  // Every published package is checked: a daemon or server already on npm at this version means
-  // a half-finished earlier release, and `npm publish` would fail on it mid-run.
+  // 5. Which packages are already on npm at this version. Not an error: a re-run after a partial
+  // release resumes and skips them. An unverifiable registry state is one: it must not fail open.
   for (const pkg of NPM_PACKAGES) {
-    let state: 'published' | 'unpublished';
     try {
-      state = npmPublishState(pkg.name, version);
+      ok(`${pkg.name}@${version} ${npmPublishState(pkg.name, version) === 'published' ? 'is already on npm (will be skipped)' : 'is not on npm yet'}`);
     } catch (err) {
       console.error(`\n${red}Could not determine whether ${pkg.name}@${version} is published.${reset}`);
       console.error(`  ${dim}${(err as Error).message.split('\n').slice(-3).join('\n  ')}${reset}`);
       console.error(`  Refusing to release on an unverified version.\n`);
       process.exit(1);
     }
-    if (state === 'published') {
-      console.error(`\n${red}${pkg.name}@${version} is already published.${reset}`);
-      console.error(`  A binary compiled at this version pins its npx calls to the`);
-      console.error(`  package already on the registry, so it would launch the very`);
-      console.error(`  release you are replacing.`);
-      console.error(`  Run ${cyan}npm run version.bump <patch|minor|major> "message"${reset} first.\n`);
-      process.exit(1);
-    }
-    ok(`${pkg.name}@${version} is not on npm yet`);
   }
 
-  // 6. GitHub token — the release assets are what `install.sh` downloads, so a
-  // release without them is a published install command that 404s.
-  if (!noGithub && !process.env.GITHUB_API_TOKEN) {
-    console.error(`\n${red}GITHUB_API_TOKEN is not set.${reset} The release assets cannot be uploaded without it.`);
+  // 6. GitHub token — the CI wait reads check runs with it, and the release assets are what
+  // `install.sh` downloads, so a release without them is a published install command that 404s.
+  const needsToken = !noRelease || !skipCiWait;
+  if (needsToken && !process.env.GITHUB_API_TOKEN) {
+    console.error(`\n${red}GITHUB_API_TOKEN is not set.${reset} CI cannot be checked and the release assets cannot be uploaded without it.`);
     console.error(`  Create a token with ${cyan}contents: write${reset} on ${REPO}, then add it to ${cyan}.env${reset} at the repo root:`);
     console.error(`  ${cyan}GITHUB_API_TOKEN=...${reset}\n`);
     process.exit(1);
   }
-  if (!noGithub) ok('GITHUB_API_TOKEN present');
+  if (needsToken) ok('GITHUB_API_TOKEN present');
 
   return { version, cwsToken: refresh_token, clientId, clientSecret };
 }
 
 // ── Pipeline steps ───────────────────────────────────────────
 
-function pushToGitHub(version: string) {
-  const tag = `v${version}`;
-  let createdTagThisRun = false;
+const headSha = () => git('git rev-parse HEAD');
 
-  // Create the tag if it doesn't already exist (idempotent for retry runs).
-  // Pre-flight already verified that any existing tag points at HEAD.
-  let tagExists = false;
+function pushMain() {
+  info('Pushing main...');
+  run('git push origin main');
+  ok('main is on origin');
+}
+
+async function waitCi() {
+  if (skipCiWait) {
+    warn(`${bold}--skip-ci-wait: NOT waiting for CI.${reset} Running the local test gate instead; CI never saw this release.`);
+    await runReleaseTests(root);
+    ok('npm test passed');
+    return;
+  }
+  info(`Waiting for CI on ${headSha().slice(0, 8)} (polls every 30 s, gives up after 60 min)...`);
+  const v = await waitForCi({ sha: headSha(), token: process.env.GITHUB_API_TOKEN, log: info });
+  ok(v.detail);
+}
+
+function tagHead(version: string) {
+  const tag = `v${version}`;
+  // Pre-flight verified that an existing tag points at HEAD.
   try {
     git(`git rev-parse ${tag}`);
-    tagExists = true;
-  } catch { /* tag does not exist yet */ }
-
-  if (!tagExists) {
-    try {
-      run(`git tag ${tag}`);
-      createdTagThisRun = true;
-      ok(`Created tag ${tag}`);
-    } catch (err) {
-      recordFailure('github', err);
-      return;
-    }
+    ok(`Tag ${tag} already on HEAD`);
+  } catch {
+    run(`git tag ${tag}`);
+    ok(`Created tag ${tag}`);
   }
+}
 
-  info('Pushing to GitHub...');
-  try {
-    run('git push && git push --tags');
-    results['github'] = 'success';
-    ok('Pushed commits and tags');
-  } catch (err) {
-    // If we created the tag in this run and push failed, delete it so the
-    // next retry doesn't see a stale local tag pointing at an unpushed commit.
-    if (createdTagThisRun) {
-      try {
-        run(`git tag -d ${tag}`);
-        warn(`Push failed — local tag ${tag} removed for clean retry`);
-      } catch { /* best effort */ }
-    }
-    recordFailure('github', err);
-  }
+function pushTag(version: string) {
+  // One ref, never --tags: other local tags must not leave the machine.
+  info(`Pushing tag v${version}...`);
+  execFileSync('git', ['push', 'origin', `refs/tags/v${version}`], { cwd: root, stdio: 'inherit' });
+  ok(`Tag v${version} is on origin`);
 }
 
 /**
@@ -380,10 +386,9 @@ function pushToGitHub(version: string) {
  * contract: the names below and the release not being a draft.
  */
 async function publishGitHubRelease(version: string) {
-  const step: Step = 'github:release';
   const tag = `v${version}`;
   const token = process.env.GITHUB_API_TOKEN;
-  const api = async (url: string, init: RequestInit) => {
+  const api = async (url: string, init: RequestInit = {}, allow404 = false) => {
     const res = await fetch(url, {
       ...init,
       headers: {
@@ -392,92 +397,90 @@ async function publishGitHubRelease(version: string) {
         ...(init.headers ?? {}),
       },
     });
+    if (allow404 && res.status === 404) return null;
     if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${url} -> ${res.status} ${await res.text()}`);
     return res.json() as any;
   };
 
-  try {
-    info('Compiling supersurf binaries...');
-    run('npm run build.cli');
+  // A re-run reuses the release and uploads only the assets it lacks.
+  let release = await api(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`, {}, true);
+  const have = new Set<string>((release?.assets ?? []).map((a: any) => a.name));
+  const missing = BINARY_TARGETS.filter((t) => !have.has(`supersurf-${t}`));
+  if (release && !missing.length) {
+    ok(`Release ${tag} already has all ${BINARY_TARGETS.length} assets`);
+    return;
+  }
 
-    for (const target of BINARY_TARGETS) {
-      const path = resolve(cliBuildDir, `supersurf-${target}`);
-      if (!existsSync(path)) throw new Error(`missing binary: ${path}`);
-    }
-    ok(`Compiled ${BINARY_TARGETS.length} binaries`);
+  info('Compiling supersurf binaries...');
+  run('npm run build.cli');
 
+  for (const target of BINARY_TARGETS) {
+    const path = resolve(cliBuildDir, `supersurf-${target}`);
+    if (!existsSync(path)) throw new Error(`missing binary: ${path}`);
+  }
+  ok(`Compiled ${BINARY_TARGETS.length} binaries`);
+
+  if (!release) {
     info(`Creating GitHub release ${tag}...`);
-    const release = await api(`https://api.github.com/repos/${REPO}/releases`, {
+    release = await api(`https://api.github.com/repos/${REPO}/releases`, {
       method: 'POST',
       body: JSON.stringify({ tag_name: tag, name: tag, generate_release_notes: true }),
     });
     ok(`Release ${tag} created`);
+  }
 
-    for (const target of BINARY_TARGETS) {
-      const name = `supersurf-${target}`;
-      const path = resolve(cliBuildDir, name);
-      const size = statSync(path).size;
-      info(`Uploading ${name} (${Math.round(size / 1024 / 1024)} MB)...`);
-      // The upload host is uploads.github.com, not api.github.com, and it
-      // wants the raw bytes with an explicit length — it does not accept
-      // chunked transfer encoding.
-      await api(`https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${name}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) },
-        body: createReadStream(path) as any,
-        duplex: 'half',
-      } as RequestInit);
-      ok(`${name} uploaded`);
-    }
-
-    results[step] = 'success';
-  } catch (err) {
-    recordFailure(step, err);
+  for (const target of missing) {
+    const name = `supersurf-${target}`;
+    const path = resolve(cliBuildDir, name);
+    const size = statSync(path).size;
+    info(`Uploading ${name} (${Math.round(size / 1024 / 1024)} MB)...`);
+    // The upload host is uploads.github.com, not api.github.com, and it
+    // wants the raw bytes with an explicit length — it does not accept
+    // chunked transfer encoding.
+    await api(`https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) },
+      body: createReadStream(path) as any,
+      duplex: 'half',
+    } as RequestInit);
+    ok(`${name} uploaded`);
   }
 }
 
-function publishNpm() {
-  const step: Step = 'npm:supersurf';
-  // Two published packages, in dependency order: daemon, server. The shim binaries ship inside the server.
-  try {
-    publishNpmPackages(root, (cmd, cwd) => {
-      info(`Publishing ${cwd.slice(root.length + 1)} to npm...`);
-      execSync(cmd, { cwd, stdio: 'inherit' });
-    }, (name) => ok(`${name} published to npm`));
-    results[step] = 'success';
-  } catch (err) {
-    recordFailure(step, err);
-  }
+function publishNpm(step: 'publish-daemon' | 'publish-server', version: string) {
+  const pkg = NPM_PACKAGES[step === 'publish-daemon' ? 0 : 1];
+  const outcome = publishNpmPackage(root, pkg, version, (cmd, cwd) => {
+    info(`Publishing ${cwd.slice(root.length + 1)} to npm...`);
+    execSync(cmd, { cwd, stdio: 'inherit' });
+  });
+  if (outcome === 'skipped') {
+    results[step] = 'skipped';
+    ok(`${pkg.name}@${version} already on npm, skipped`);
+  } else ok(`${pkg.name} published to npm`);
 }
 
 async function publishCWS(clientId: string, clientSecret: string, refreshToken: string) {
   info('Building extension...');
-  try {
-    run('npm run build.extension');
-    execSync(
-      `cd "${extDir}" && rm -f supersurf-extension.zip && zip -r supersurf-extension.zip manifest.json dist/ assets/ -x "*.DS_Store"`,
-      { stdio: 'inherit' },
-    );
+  run('npm run build.extension');
+  execSync(
+    `cd "${extDir}" && rm -f supersurf-extension.zip && zip -r supersurf-extension.zip manifest.json dist/ assets/ -x "*.DS_Store"`,
+    { stdio: 'inherit' },
+  );
 
-    info('Uploading to Chrome Web Store...');
-    const token = await getAccessToken(clientId, clientSecret, refreshToken);
-    await cwsUpload(token);
-    ok('Extension uploaded');
+  info('Uploading to Chrome Web Store...');
+  const token = await getAccessToken(clientId, clientSecret, refreshToken);
+  await cwsUpload(token);
+  ok('Extension uploaded');
 
-    info('Publishing on Chrome Web Store...');
-    await cwsPublish(token);
-    results['cws'] = 'success';
-    ok('Extension published');
-  } catch (err) {
-    recordFailure('cws', err);
-  }
+  info('Publishing on Chrome Web Store...');
+  await cwsPublish(token);
+  ok('Extension published');
 }
 
 // ── Summary ──────────────────────────────────────────────────
 
 function printSummary(version: string) {
   const failed = Object.entries(results).filter(([, s]) => s === 'failed');
-  const succeeded = Object.entries(results).filter(([, s]) => s === 'success');
 
   console.log(`\n${bold}Release v${version} — Summary${reset}\n`);
 
@@ -494,38 +497,11 @@ function printSummary(version: string) {
     return;
   }
 
-  console.log(`\n${yellow}${failed.length} target(s) failed. Manual resolution required:${reset}\n`);
-
-  for (const [step] of failed) {
-    const err = errors[step];
-    console.log(`  ${red}${step}${reset}: ${err}`);
-
-    switch (step) {
-      case 'github':
-        console.log(`    ${dim}Fix: resolve the issue and run:${reset}`);
-        console.log(`    ${cyan}git push && git push --tags${reset}\n`);
-        break;
-      case 'github:release':
-        console.log(`    ${dim}Fix: resolve the issue and re-run publish, or attach${reset}`);
-        console.log(`    ${dim}cli/build/supersurf-* to the release by hand:${reset}`);
-        console.log(`    ${cyan}https://github.com/${REPO}/releases/tag/v${version}${reset}\n`);
-        break;
-      case 'npm:supersurf':
-        console.log(`    ${dim}Fix: resolve the issue and run:${reset}`);
-        console.log(`    ${cyan}publish the packages not yet on npm, in order: daemon, server (cd <dir> && npm publish)${reset}\n`);
-        break;
-      case 'cws':
-        console.log(`    ${dim}Fix: resolve the issue and run:${reset}`);
-        console.log(`    ${cyan}npm run cws.publish${reset}\n`);
-        break;
-    }
-  }
-
-  // If github failed, everything downstream is suspect
-  if (results['github'] === 'failed') {
-    warn('GitHub push failed — npm and CWS may have published a version that isn\'t on GitHub yet.');
-  }
-
+  console.log(`\n${yellow}${failed.length} step(s) failed.${reset} ${cyan}npm run publish${reset} again resumes at the first incomplete step; finished steps are skipped.\n`);
+  for (const [step] of failed) console.log(`  ${red}${step}${reset}: ${errors[step]}`);
+  if (results['github-release'] === 'failed') console.log(`\n  ${dim}Or attach cli/build/supersurf-* to the release by hand: https://github.com/${REPO}/releases/tag/v${version}${reset}`);
+  if (results['cws'] === 'failed') console.log(`\n  ${dim}Or upload by hand:${reset} ${cyan}npm run cws.publish${reset}`);
+  console.log('');
   process.exit(1);
 }
 
@@ -533,15 +509,6 @@ function printSummary(version: string) {
 
 async function main() {
   const { version, cwsToken, clientId, clientSecret } = await preflight();
-
-  info('Running npm test (build, unit suites, smokes)...');
-  try {
-    await runReleaseTests(root);
-  } catch (err) {
-    fail((err as Error).message);
-    process.exit(1);
-  }
-  ok('npm test passed');
 
   // Before --dry exits and before any push: a missing Go toolchain or a bad binary must stop the
   // release while nothing has left the machine.
@@ -553,6 +520,20 @@ async function main() {
     process.exit(1);
   }
   ok('Shim binaries built and checked');
+
+  // `npm publish --dry-run` runs each package's prepublishOnly, so a broken package stops the
+  // release here, not after the daemon is already on npm. Skipped for a package already published.
+  for (const pkg of NPM_PACKAGES) {
+    if (npmPublishState(pkg.name, version) === 'published') continue;
+    info(`npm publish --dry-run in ${pkg.dir}...`);
+    try {
+      execSync('npm publish --dry-run', { cwd: resolve(root, pkg.dir), stdio: 'inherit' });
+    } catch (err) {
+      fail(`npm publish --dry-run failed in ${pkg.dir}: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  }
+  ok('npm publish --dry-run passed');
 
   if (isDry) {
     console.log(`\n${green}All pre-flight checks passed.${reset} Run without --dry to publish.\n`);
@@ -570,27 +551,33 @@ async function main() {
 
   console.log(`\n${bold}Publishing v${version}${reset}\n`);
 
-  // Step 1: GitHub (creates tag, then pushes)
-  if (noGithub) {
-    results['github'] = 'skipped';
-  } else {
-    pushToGitHub(version);
+  const handlers: Record<StepName, () => void | Promise<void>> = {
+    'push-main': pushMain,
+    'wait-ci': waitCi,
+    'tag': () => tagHead(version),
+    'publish-daemon': () => publishNpm('publish-daemon', version),
+    'publish-server': () => publishNpm('publish-server', version),
+    'push-tag': () => pushTag(version),
+    // Only reached after push-tag succeeded: a failure there stops the run. After npm on purpose:
+    // each binary pins its npx calls to its own version, so it needs the package on the registry.
+    'github-release': async () => {
+      if (noRelease) { results['github-release'] = 'skipped'; return; }
+      await publishGitHubRelease(version);
+    },
+    'cws': () => publishCWS(clientId, clientSecret, cwsToken),
+  };
+  // A failure up to push-tag stops the run (a re-run resumes there). The release and CWS are independent.
+  const independent = new Set<StepName>(['github-release', 'cws']);
+  for (const step of STEPS) {
+    try {
+      await handlers[step]();
+      if (results[step] === 'pending') results[step] = 'success';
+    } catch (err) {
+      recordFailure(step, err);
+      if (!independent.has(step)) break;
+    }
   }
 
-  // Step 2: npm — daemon, server
-  publishNpm();
-
-  // Step 3: GitHub release assets. After npm on purpose — see the function.
-  if (noGithub) {
-    results['github:release'] = 'skipped';
-  } else {
-    await publishGitHubRelease(version);
-  }
-
-  // Step 4: Chrome Web Store
-  await publishCWS(clientId, clientSecret, cwsToken);
-
-  // Summary
   printSummary(version);
 }
 
