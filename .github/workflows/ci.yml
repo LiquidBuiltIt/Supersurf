@@ -195,7 +195,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
-      - run: npm ci
+      # supersurf-daemon and supersurf-mcp declare os: darwin,linux; --force lets npm ci install them on win32.
+      - run: npm ci --force
       # Same tolerance as unit (windows), so the allow-list is measured under the same conditions.
       - run: npm run build || echo "::warning::npm run build failed on Windows"
       - name: Run every unit suite, one JSON report per package
@@ -239,6 +240,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
-      - run: npm ci
+      # supersurf-daemon and supersurf-mcp declare os: darwin,linux; --force lets npm ci install them on win32.
+      - run: npm ci --force
       - run: npm run build || echo "::warning::npm run build failed on Windows"
       - run: npm run test.windows
