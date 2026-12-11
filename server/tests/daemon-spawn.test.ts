@@ -235,8 +235,9 @@ describe('ensureDaemon vs a daemon that is still starting (M4)', () => {
     expect(await ensureDaemon(5555)).toBe(true);
 
     expect(spawnCalls).toHaveLength(1);
-    // the daemon argv rides inside the login-shell command string
-    expect((spawnCalls[0][1] as string[])[1]).toContain("'--start-reason=not_running'");
+    // spawned directly: node + the daemon entry, no shell wrapper
+    expect(spawnCalls[0][0]).toBe(process.execPath);
+    expect(spawnCalls[0][1]).toContain('--start-reason=not_running');
   });
 
   it('passes the given start reason to the daemon', async () => {
@@ -249,7 +250,7 @@ describe('ensureDaemon vs a daemon that is still starting (M4)', () => {
     };
     const { ensureDaemon } = await import('../src/daemon-spawn');
     expect(await ensureDaemon(5555, false, [], 'version_mismatch')).toBe(true);
-    expect((spawnCalls[0][1] as string[])[1]).toContain("'--start-reason=version_mismatch'");
+    expect(spawnCalls[0][1]).toContain('--start-reason=version_mismatch');
   });
 
   it('treats a pidfile whose live pid never opens a socket as stale (PID reuse) and spawns a fresh daemon', async () => {
@@ -292,4 +293,40 @@ describe('ensureDaemon vs a daemon that is still starting (M4)', () => {
     const { ensureDaemon } = await import('../src/daemon-spawn');
     await expect(ensureDaemon(5555)).resolves.toBe(false);
   });
+});
+
+describe('ensureDaemon ignores the login shell', () => {
+  // A profile that replaces or kills the login shell (BACKLOG #109) must not stop the daemon.
+  it.each(['exit 1', 'exec sleep 30'])('starts a real daemon when $SHELL is a script that does `%s`', async (body) => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ds109-'));
+    const fakeShell = path.join(tmpHome, 'fake-shell');
+    fs.writeFileSync(fakeShell, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const port = await new Promise<number>((resolve) => {
+      const s = net.createServer().listen(0, '127.0.0.1', () => {
+        const p = (s.address() as net.AddressInfo).port;
+        s.close(() => resolve(p));
+      });
+    });
+    const saved = { SHELL: process.env.SHELL, DEV: process.env.SUPERSURF_DEV_ENVIRONMENT, HOME: process.env.HOME, VITEST: process.env.VITEST };
+    process.env.SHELL = fakeShell;
+    delete process.env.VITEST; // the daemon entry is inert under Vitest
+    process.env.HOME = tmpHome; // the spawned daemon must never see the real ~/.supersurf
+    process.env.SUPERSURF_DEV_ENVIRONMENT = path.resolve(__dirname, '../..'); // no extension pull
+    vi.spyOn(os, 'homedir').mockReturnValue(tmpHome);
+    vi.resetModules();
+    try {
+      const { ensureDaemon } = await import('../src/daemon-spawn');
+      expect(await ensureDaemon(port)).toBe(true);
+      expect(fs.existsSync(path.join(tmpHome, '.supersurf', 'daemon.sock'))).toBe(true);
+    } finally {
+      try { process.kill(Number(fs.readFileSync(path.join(tmpHome, '.supersurf', 'daemon.pid'), 'utf8'))); } catch {}
+      vi.restoreAllMocks();
+      process.env.HOME = saved.HOME;
+      process.env.VITEST = saved.VITEST;
+      if (saved.SHELL === undefined) delete process.env.SHELL; else process.env.SHELL = saved.SHELL;
+      if (saved.DEV === undefined) delete process.env.SUPERSURF_DEV_ENVIRONMENT; else process.env.SUPERSURF_DEV_ENVIRONMENT = saved.DEV;
+      await new Promise(r => setTimeout(r, 300));
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  }, 20000);
 });

@@ -45,6 +45,7 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 - fix: **New tabs no longer fail when the last-focused window is a popup.** A tab opened by `browser_tabs` `new` (and so every playbook) went into a `window.open` popup and failed with "Tabs can only be moved to and from normal windows." It now opens in the last-focused normal window, or in a new normal window when only popups are open.
 - feat: **`daemon.log` now records every shim session.** Each `shim_register` that is accepted, each refusal (with its reason) and each disconnect gets one `[ShimServer]` line with the session id and the connection id.
 - feat: **Usage-metrics lines now say which server ran the session.** Each line carries `hosted`: `shim` for a new-server session, `legacy` for the Node server.
+- fix: **The legacy server no longer starts the daemon through your login shell.** A profile that replaces or kills the login shell (for example a `.zprofile` that starts the desktop on a TTY login) made `connect` fail with the shell's error. The daemon now starts as a plain `node` process. Behavior change: `SUPERSURF_*` variables set only in a shell profile no longer reach a daemon the legacy server starts; set them in `config.json` instead.
 
 ## 4.2.0 — 2026-11-28
 
