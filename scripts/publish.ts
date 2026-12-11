@@ -17,7 +17,7 @@
  *      (HEAD^ == origin/main, or HEAD == origin/main on a re-run) touching only bump files.
  *      Then build the four shim binaries and `npm publish --dry-run` both packages.
  *   1. push-main       git push origin main
- *   2. wait-ci         poll the check runs of HEAD until the 8 `unit` runs are green
+ *   2. wait-ci         poll the check runs of HEAD until the 9 gated `unit (...)` runs are green
  *   3. tag             git tag v<ver> (skipped if already on HEAD)
  *   4. publish-daemon  npm publish (skipped if already on npm)
  *   5. publish-server  npm publish (skipped if already on npm)
