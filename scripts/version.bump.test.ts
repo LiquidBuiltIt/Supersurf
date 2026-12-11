@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { execFileSync } from 'child_process';
 import { cutUnreleased } from './changelog-cut';
-import { VERSION_TARGETS, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile } from './bump-helpers';
+import { VERSION_TARGETS, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile, bumpMcpPins } from './bump-helpers';
 
 describe('cutUnreleased', () => {
   it('moves Unreleased bullets into a new version section, leaving Unreleased empty', () => {
@@ -263,6 +263,7 @@ describe('stagedPaths', () => {
       'shared/package.json',
       'engine/package.json',
       'cli/package.json',
+      'plugin/.claude-plugin/plugin.json',
       'package-lock.json',
       'CHANGELOG.md',
       'extension/dist/pages/changelog.json',
@@ -315,5 +316,25 @@ describe('version.bump.ts source', () => {
     const src = readFileSync(join(__dirname, 'version.bump.ts'), 'utf8');
     expect(src).toContain('PINNED_DEPENDENCIES');
     expect(VERSION_TARGETS).not.toContain('shim/package.json');
+  });
+});
+
+describe('plugin MCP pin', () => {
+  it('bumpMcpPins moves only the supersurf-mcp pin', () => {
+    const m = { mcpServers: { supersurf: { command: 'npx', args: ['-y', 'supersurf-mcp@4.2.0'] } } };
+    bumpMcpPins(m, '4.3.0');
+    expect(m.mcpServers.supersurf.args).toEqual(['-y', 'supersurf-mcp@4.3.0']);
+    const none = {};
+    bumpMcpPins(none, '4.3.0');
+    expect(none).toEqual({});
+  });
+
+  it('the plugin is a version target and pins exactly the release version', () => {
+    const root = resolve(__dirname, '..');
+    expect(VERSION_TARGETS).toContain('plugin/.claude-plugin/plugin.json');
+    const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version;
+    const plugin = JSON.parse(readFileSync(resolve(root, 'plugin/.claude-plugin/plugin.json'), 'utf8'));
+    expect(plugin.version).toBe(version);
+    expect(plugin.mcpServers.supersurf.args).toContain(`supersurf-mcp@${version}`);
   });
 });

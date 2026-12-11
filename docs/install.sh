@@ -10,8 +10,8 @@
 # controlling terminal (CI, Docker, an agent), and it installs the binary and
 # prints the extension URL without prompting.
 #
-# Pass --client=claude to also register SuperSurf with the claude CLI
-# (`claude mcp add`). Left unset, interactive mode offers to do this once the
+# Pass --client=claude to also register SuperSurf with the claude CLI (the
+# SuperSurf plugin, or `claude mcp add` when the plugin cannot be installed). Left unset, interactive mode offers to do this once the
 # extension is connected; non-interactive mode just prints the command.
 #
 # Re-running the script is the upgrade path.
@@ -495,13 +495,27 @@ wait_for_extension() {
 
 # --------------------------------------------------------------- clients ----
 
-# `claude mcp add` failing must never fail the install: the binary is already
-# in place, so a registration hiccup is a `warn`, never a `die`. Re-running
-# the installer is the documented upgrade path, so a second `add` for a name
-# that already exists is the expected idempotent case, not an error.
+# Registration must never fail the install: the binary is already in place,
+# so a hiccup is a `warn`, never a `die`. Re-running the installer is the
+# documented upgrade path, so a second run is the expected idempotent case.
+#
+# The plugin bundles the MCP server (pinned `npx supersurf-mcp@<v>`) and the
+# skills, so it is the registration. `claude mcp add` is the fallback when the
+# plugin cannot be installed, and the --latest path: the plugin's server runs
+# the release, not the clone, so --latest registers the dev binary instead.
 register_claude() {
   if ! command -v claude >/dev/null 2>&1; then
     warn "claude CLI not found on PATH; skipping registration"
+    return 0
+  fi
+
+  if [ "$LATEST" -eq 0 ] && install_claude_plugin; then
+    REGISTERED=1
+    if claude mcp get supersurf </dev/null >/dev/null 2>&1; then
+      warn "An older 'supersurf' MCP registration also exists, so Claude Code would run two SuperSurf servers"
+      say  "  The plugin now provides the server. Remove the old one with:"
+      say  "    ${BOLD}claude mcp remove supersurf --scope user${RESET}"
+    fi
     return 0
   fi
 
@@ -516,41 +530,39 @@ register_claude() {
   case "$out" in
     *[Aa]lready*) ok "supersurf is already registered with the claude CLI"
                   REGISTERED=1
-                  install_claude_plugin
                   return 0 ;;
   esac
 
   if [ "$rc" -eq 0 ]; then
     ok "Registered supersurf with the claude CLI"
     REGISTERED=1
-    install_claude_plugin
     return 0
   fi
 
   warn "Could not register with the claude CLI: $out"
 }
 
-# The plugin carries the SuperSurf skills. Same rules as `claude mcp add`:
-# never fail the install, and a second run is the expected idempotent case.
+# Installs the plugin (server + skills). Returns 1 when it is not installed, so
+# the caller falls back to `claude mcp add`; never fails the install.
 install_claude_plugin() {
   if ! claude --help </dev/null 2>/dev/null | grep -qE '^[[:space:]]*plugin'; then
-    warn "This claude CLI has no plugin support — skipping the SuperSurf skills"
-    say "  To add them later, run in Claude Code:"
+    warn "This claude CLI has no plugin support — registering the server without the SuperSurf skills"
+    say "  To add the plugin later, run in Claude Code:"
     say "    /plugin marketplace add LiquidBuiltIt/Supersurf"
     say "    /plugin install supersurf@supersurf"
-    return 0
+    return 1
   fi
 
   out=$(claude plugin marketplace add LiquidBuiltIt/Supersurf </dev/null 2>&1) || case "$out" in
     *[Aa]lready*) ;;
-    *) warn "Could not add the SuperSurf plugin marketplace: $out"; return 0 ;;
+    *) warn "Could not add the SuperSurf plugin marketplace: $out"; return 1 ;;
   esac
 
   out=$(claude plugin install supersurf@supersurf </dev/null 2>&1) && rc=0 || rc=$?
   case "$out" in
     *[Aa]lready*) ok "SuperSurf plugin is already installed" ;;
-    *) if [ "$rc" -eq 0 ]; then ok "Installed the SuperSurf plugin (skills)"
-       else warn "Could not install the SuperSurf plugin: $out"; return 0; fi ;;
+    *) if [ "$rc" -eq 0 ]; then ok "Installed the SuperSurf plugin (MCP server and skills)"
+       else warn "Could not install the SuperSurf plugin: $out"; return 1; fi ;;
   esac
 
   if [ -d "$HOME/.claude/skills/supersurf" ]; then

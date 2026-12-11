@@ -41,6 +41,8 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 ## Unreleased
 
+- feat: **The Claude Code plugin now installs the whole tool, not only the skills.** It bundles the MCP server, pinned to the exact release (`npx supersurf-mcp@<version>`), which brings the daemon and the engine with it; `version.bump` moves the pin. `install.sh` now registers SuperSurf by installing the plugin and runs `claude mcp add` only when the plugin cannot be installed or with `--latest`. When an older `supersurf` MCP registration is also present, it prints the command to remove it, so Claude Code does not run two servers. The `doctor` skill now covers `Extension: not connected`.
+
 ## 4.2.1 — 2026-12-11
 
 *Fixes for the daemon and the browser. A managed Chromium now finds your display when the daemon has none (Linux), the legacy server no longer starts the daemon through your login shell, and new tabs no longer fail when the last-focused window is a popup. Plus fuller logs: daemon.log records every shim session, and usage metrics say which server ran. 6 changes.*

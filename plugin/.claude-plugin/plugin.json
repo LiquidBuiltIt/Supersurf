@@ -1,11 +1,18 @@
 {
   "name": "supersurf",
-  "description": "Skills for driving a real Chrome browser through the SuperSurf MCP server.",
+  "version": "4.2.1",
+  "description": "A browser-control layer that lets your AI agent drive the Chrome you are already logged into.",
   "author": {
     "name": "LiquidBuiltIt"
   },
   "homepage": "https://liquidbuiltit.github.io/Supersurf",
   "repository": "https://github.com/LiquidBuiltIt/Supersurf",
   "license": "SEE LICENSE IN LICENSE",
-  "keywords": ["browser", "automation", "chrome", "mcp"]
+  "keywords": ["browser", "automation", "chrome", "mcp"],
+  "mcpServers": {
+    "supersurf": {
+      "command": "npx",
+      "args": ["-y", "supersurf-mcp@4.2.1"]
+    }
+  }
 }
