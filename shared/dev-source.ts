@@ -11,7 +11,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { shimTarget } from './relay';
+import { shimDirName } from './platform/targets';
 
 export type DevComponent = 'server' | 'daemon' | 'extension' | 'shim';
 
@@ -19,7 +19,7 @@ const ENTRY: Record<DevComponent, string> = {
   server: 'server/dist/cli.js',
   daemon: 'daemon/dist/main.js',
   extension: 'extension',
-  shim: `server/bin/${shimTarget() ?? `${process.platform}-${process.arch}`}/supersurf-server`,
+  shim: `server/bin/${shimDirName()}/supersurf-server`,
 };
 
 function sameFile(a: string, b: string | undefined): boolean {

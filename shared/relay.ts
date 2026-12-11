@@ -10,14 +10,9 @@ import path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { ConfigService, loadJsonConfig, loadEnvConfig } from './config/index';
 import type { PartialConfig } from './config/index';
+import { shimTarget } from './platform/targets';
 
-const GOARCH: Record<string, string> = { x64: 'amd64', arm64: 'arm64' };
-
-/** `<goos>-<goarch>` of the shim binary for this host (linux/darwin x amd64/arm64); null on any other platform or arch. */
-export function shimTarget(): string | null {
-  const arch = GOARCH[process.arch];
-  return arch && (process.platform === 'linux' || process.platform === 'darwin') ? `${process.platform}-${arch}` : null;
-}
+export { shimTarget };
 
 /**
  * First executable file of: `SUPERSURF_SERVER_BIN` (absolute, this process's env); `<root>/bin/<goos>-<goarch>/supersurf-server`
