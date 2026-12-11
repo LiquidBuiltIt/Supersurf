@@ -46,6 +46,7 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 - feat: **`daemon.log` now records every shim session.** Each `shim_register` that is accepted, each refusal (with its reason) and each disconnect gets one `[ShimServer]` line with the session id and the connection id.
 - feat: **Usage-metrics lines now say which server ran the session.** Each line carries `hosted`: `shim` for a new-server session, `legacy` for the Node server.
 - fix: **The legacy server no longer starts the daemon through your login shell.** A profile that replaces or kills the login shell (for example a `.zprofile` that starts the desktop on a TTY login) made `connect` fail with the shell's error. The daemon now starts as a plain `node` process. Behavior change: `SUPERSURF_*` variables set only in a shell profile no longer reach a daemon the legacy server starts; set them in `config.json` instead.
+- fix: **A managed Chromium now finds the display when the daemon has none.** On Linux, a daemon started with no `DISPLAY` or `WAYLAND_DISPLAY` fills them from the Wayland socket or the lowest X socket before it starts Chromium. Chromium's stderr goes to `~/.supersurf/profiles/<name>/chromium.log`, and an early exit with "Missing X server" now reports "no display found" and names that log.
 
 ## 4.2.0 — 2026-11-28
 

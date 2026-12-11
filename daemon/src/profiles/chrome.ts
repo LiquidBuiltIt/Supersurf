@@ -114,6 +114,85 @@ export interface StartupOpts {
   chromePath?: string | null;
 }
 
+/** Per-profile file holding Chromium's stderr from its latest spawn. */
+export function chromiumLogPath(profileName: string): string {
+  return path.join(SUPERSURF_DIR, 'profiles', profileName, 'chromium.log');
+}
+
+/**
+ * Display variables to add for a daemon that was started with no display
+ * (Linux only). Fills missing values only: a set DISPLAY or WAYLAND_DISPLAY
+ * means nothing is added, and a set XAUTHORITY is never replaced.
+ * Search order: the Wayland socket, then the lowest X socket. No headless fallback.
+ */
+export function discoverDisplayEnv(
+  env: NodeJS.ProcessEnv,
+  io: {
+    existsSync(p: string): boolean;
+    readdirSync(p: string): string[];
+  } = { existsSync: (p) => fs.existsSync(p), readdirSync: (p) => fs.readdirSync(p) },
+  platform: string = os.platform(),
+  home: string = os.homedir(),
+): Record<string, string> {
+  if (platform !== 'linux' || env.DISPLAY || env.WAYLAND_DISPLAY) return {};
+
+  const runtime = env.XDG_RUNTIME_DIR;
+  if (runtime && io.existsSync(path.join(runtime, 'wayland-0'))) {
+    return { WAYLAND_DISPLAY: 'wayland-0' };
+  }
+
+  let sockets: number[] = [];
+  try {
+    sockets = io.readdirSync('/tmp/.X11-unix')
+      .map((n) => /^X(\d+)$/.exec(n))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .map((m) => Number(m[1]));
+  } catch {}
+  if (sockets.length === 0) return {};
+
+  const found: Record<string, string> = { DISPLAY: `:${Math.min(...sockets)}` };
+  if (!env.XAUTHORITY) {
+    const xauth = path.join(home, '.Xauthority');
+    if (io.existsSync(xauth)) {
+      found.XAUTHORITY = xauth;
+    } else if (runtime) {
+      // GDM Wayland: Xwayland is started with a per-session auth file here.
+      try {
+        const mutter = io.readdirSync(runtime).find((n) => n.startsWith('.mutter-Xwaylandauth.'));
+        if (mutter) found.XAUTHORITY = path.join(runtime, mutter);
+      } catch {}
+    }
+  }
+  return found;
+}
+
+/**
+ * Error text for a managed Chromium that exited before its extension connected.
+ * A "Missing X server" line in the profile's log means the daemon had no display.
+ */
+export function chromiumExitMessage(
+  profile: string,
+  readLog: (p: string) => string = (p) => fs.readFileSync(p, 'utf8'),
+): string {
+  const log = chromiumLogPath(profile);
+  let missingDisplay = false;
+  try {
+    missingDisplay = /Missing X server/i.test(readLog(log));
+  } catch {}
+  if (missingDisplay) {
+    return (
+      `Chromium for profile '${profile}' exited before the extension connected: no display found ` +
+      `(the daemon has no DISPLAY or WAYLAND_DISPLAY and none could be discovered). ` +
+      `Start the daemon from a desktop session, or set DISPLAY and restart it. See ${log}.`
+    );
+  }
+  return (
+    `Chromium for profile '${profile}' exited before the extension connected. ` +
+    `Check ${log} and ~/.supersurf/logs/daemon.log; if the GPU driver is the cause, set ` +
+    '`profiles.startup_opts.disable_gpu: true` in ~/.supersurf/config.json.'
+  );
+}
+
 /**
  * Spawn a Chromium instance for a managed profile.
  *
@@ -191,10 +270,21 @@ export function spawnChromium(
 
   debugLog(`Spawning: ${binary} ${args.join(' ')}`);
 
+  // Chromium's stderr goes to a per-profile log, truncated on each spawn, so an
+  // early exit can be explained (e.g. "Missing X server"). Not capped within one run.
+  let logFd: number | null = null;
+  try {
+    logFd = fs.openSync(chromiumLogPath(profileName), 'w', 0o600);
+  } catch (err) {
+    debugLog(`Cannot open Chromium log for "${profileName}": ${err}`);
+  }
+
   const child = spawn(binary, args, {
     detached: true,
-    stdio: 'ignore',
+    stdio: logFd === null ? 'ignore' : ['ignore', logFd, logFd],
+    env: { ...process.env, ...discoverDisplayEnv(process.env) },
   });
+  if (logFd !== null) fs.closeSync(logFd);
 
   child.unref();
 
