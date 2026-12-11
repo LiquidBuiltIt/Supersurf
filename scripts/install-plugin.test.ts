@@ -25,6 +25,14 @@ describe('install.sh plugin step', () => {
     expect(calls).toHaveLength(2);
     for (const l of calls) expect(l).toContain('</dev/null');
   });
+  it('registers through the plugin first and falls back to claude mcp add', () => {
+    const fn = /register_claude\(\) \{[\s\S]*?\n\}/.exec(text)?.[0] ?? '';
+    expect(fn).toMatch(/\[ "\$LATEST" -eq 0 \] && install_claude_plugin; then/);
+    expect(fn.indexOf('install_claude_plugin')).toBeLessThan(fn.indexOf('claude mcp add'));
+    expect(fn).toContain('claude mcp remove supersurf --scope user');
+    const plugin = /install_claude_plugin\(\) \{[\s\S]*?\n\}/.exec(text)?.[0] ?? '';
+    expect(plugin.match(/return 1/g)).toHaveLength(3);
+  });
   it('is valid sh', () => {
     execFileSync('sh', ['-n', script]);
   });

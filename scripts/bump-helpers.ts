@@ -14,12 +14,20 @@ export const VERSION_TARGETS = [
   'shared/package.json',
   'engine/package.json',
   'cli/package.json',
+  'plugin/.claude-plugin/plugin.json',
 ];
 
 /** Workspace dependencies pinned to the release version (exact, never a range). */
 export const PINNED_DEPENDENCIES = ['supersurf-daemon'];
 
 export const EXTENSION_CHANGELOG_JSON = 'extension/dist/pages/changelog.json';
+
+/** Move the plugin's bundled `npx supersurf-mcp@<v>` pin to `next`; the directory refuses `@latest`. */
+export function bumpMcpPins(manifest: { mcpServers?: Record<string, { args?: string[] }> }, next: string): void {
+  for (const server of Object.values(manifest.mcpServers ?? {})) {
+    server.args = server.args?.map((a) => (a.startsWith('supersurf-mcp@') ? `supersurf-mcp@${next}` : a));
+  }
+}
 
 const git = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 

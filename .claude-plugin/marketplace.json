@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "supersurf",
-      "description": "Skills for driving a real Chrome browser through the SuperSurf MCP server.",
+      "description": "A browser-control layer that lets your AI agent drive the Chrome you are already logged into.",
       "source": "./plugin"
     }
   ]

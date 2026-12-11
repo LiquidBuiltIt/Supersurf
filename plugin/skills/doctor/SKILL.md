@@ -29,6 +29,7 @@ In multi-agent mode, `status` without `username` reports health only (server ver
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `Extension: not connected` | The Chrome extension is not installed or not enabled | Own Chrome: install it from https://chromewebstore.google.com/detail/falcdhojcinkkbffgnipppcdoaehgpek and click Enable in its popup. Or create a managed profile with `profile_create`; the daemon loads the extension for it |
 | `connect` times out for a managed profile | The profile lost its `supersurf_profile` binding | Re-run registration (command below) |
 | Config-drift warning | `config.json` changed after the daemon started | `supersurf daemon restart`, or `npx supersurf-daemon@latest restart` when `command -v supersurf` fails |
 | Port 5555 held by another process | A stale or foreign process owns the port | Stop that process, then `supersurf daemon restart` (or `npx supersurf-daemon@latest restart` when `command -v supersurf` fails) |
