@@ -194,10 +194,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/shim/go.mod
-          cache: false # no go.sum: the shim is stdlib only
       - run: npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
       - run: npm ci
       # Same tolerance as unit (windows), so the allow-list is measured under the same conditions.
@@ -209,6 +205,11 @@ jobs:
             (cd "$pkg" && npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/map/$pkg.json") || true
           done
           npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/map/scripts.json" || true
+      # After the suites: unit (windows) has no Go, so Go-dependent tests must skip here too.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/shim/go.mod
+          cache: false # no go.sum: the shim is stdlib only
       - name: Build the shim for Windows
         working-directory: server/shim
         run: |
