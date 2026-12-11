@@ -1,6 +1,30 @@
 {
   "sections": [
     {
+      "version": "4.2.1",
+      "date": "2026-12-11",
+      "bullets": [
+        "feat: **`npm run publish` now pushes the bump commit, waits for green CI, publishes npm, and only then pushes the tag.** It checks that HEAD is one bump commit on `origin/main`, pushes `main`, waits for the 8 `unit` check runs on that commit (`smoke` and `clients` are reported, not gating), publishes `supersurf-daemon` then `supersurf-mcp` (each skipped if already on npm), and pushes only `refs/tags/v<version>` (never `--tags`). The GitHub release runs only after the tag push. A re-run resumes at the first incomplete step. `--no-github` is now `--no-release` (skips only the GitHub release); `--skip-ci-wait` runs `npm test` locally instead of waiting for CI.",
+        "fix: **New tabs no longer fail when the last-focused window is a popup.** A tab opened by `browser_tabs` `new` (and so every playbook) went into a `window.open` popup and failed with \"Tabs can only be moved to and from normal windows.\" It now opens in the last-focused normal window, or in a new normal window when only popups are open.",
+        "feat: **`daemon.log` now records every shim session.** Each `shim_register` that is accepted, each refusal (with its reason) and each disconnect gets one `[ShimServer]` line with the session id and the connection id.",
+        "feat: **Usage-metrics lines now say which server ran the session.** Each line carries `hosted`: `shim` for a new-server session, `legacy` for the Node server.",
+        "fix: **The legacy server no longer starts the daemon through your login shell.** A profile that replaces or kills the login shell (for example a `.zprofile` that starts the desktop on a TTY login) made `connect` fail with the shell's error. The daemon now starts as a plain `node` process. Behavior change: `SUPERSURF_*` variables set only in a shell profile no longer reach a daemon the legacy server starts; set them in `config.json` instead.",
+        "fix: **A managed Chromium now finds the display when the daemon has none.** On Linux, a daemon started with no `DISPLAY` or `WAYLAND_DISPLAY` fills them from the Wayland socket or the lowest X socket before it starts Chromium. Chromium's stderr goes to `~/.supersurf/profiles/<name>/chromium.log`, and an early exit with \"Missing X server\" now reports \"no display found\" and names that log."
+      ],
+      "itemCount": 6,
+      "typeCounts": [
+        {
+          "type": "feat",
+          "count": 3
+        },
+        {
+          "type": "fix",
+          "count": 3
+        }
+      ],
+      "summary": "Fixes for the daemon and the browser. A managed Chromium now finds your display when the daemon has none (Linux), the legacy server no longer starts the daemon through your login shell, and new tabs no longer fail when the last-focused window is a popup. Plus fuller logs: daemon.log records every shim session, and usage metrics say which server ran. 6 changes."
+    },
+    {
       "version": "4.2.0",
       "date": "2026-11-28",
       "bullets": [

@@ -41,6 +41,10 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 ## Unreleased
 
+## 4.2.1 — 2026-12-11
+
+*Fixes for the daemon and the browser. A managed Chromium now finds your display when the daemon has none (Linux), the legacy server no longer starts the daemon through your login shell, and new tabs no longer fail when the last-focused window is a popup. Plus fuller logs: daemon.log records every shim session, and usage metrics say which server ran. 6 changes.*
+
 - feat: **`npm run publish` now pushes the bump commit, waits for green CI, publishes npm, and only then pushes the tag.** It checks that HEAD is one bump commit on `origin/main`, pushes `main`, waits for the 8 `unit` check runs on that commit (`smoke` and `clients` are reported, not gating), publishes `supersurf-daemon` then `supersurf-mcp` (each skipped if already on npm), and pushes only `refs/tags/v<version>` (never `--tags`). The GitHub release runs only after the tag push. A re-run resumes at the first incomplete step. `--no-github` is now `--no-release` (skips only the GitHub release); `--skip-ci-wait` runs `npm test` locally instead of waiting for CI.
 - fix: **New tabs no longer fail when the last-focused window is a popup.** A tab opened by `browser_tabs` `new` (and so every playbook) went into a `window.open` popup and failed with "Tabs can only be moved to and from normal windows." It now opens in the last-focused normal window, or in a new normal window when only popups are open.
 - feat: **`daemon.log` now records every shim session.** Each `shim_register` that is accepted, each refusal (with its reason) and each disconnect gets one `[ShimServer]` line with the session id and the connection id.
