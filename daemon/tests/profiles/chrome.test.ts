@@ -11,6 +11,8 @@ import {
   isSnapOnlySystem,
   findChromiumBinary,
   spawnChromium,
+  discoverDisplayEnv,
+  chromiumExitMessage,
 } from '../../src/profiles/chrome';
 import type { PidLogEntry } from '../../src/profiles/types';
 
@@ -207,18 +209,24 @@ describe('spawnChromium registration URL', () => {
   let existsSpy: ReturnType<typeof vi.spyOn>;
   let realpathSpy: ReturnType<typeof vi.spyOn>;
   let mkdirSpy: ReturnType<typeof vi.spyOn>;
+  let openSpy: ReturnType<typeof vi.spyOn>;
+  let closeSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     spawnMock.mockClear();
     existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(true);
     realpathSpy = vi.spyOn(fs, 'realpathSync').mockReturnValue('/usr/lib/chromium/chromium' as any);
     mkdirSpy = vi.spyOn(fs, 'mkdirSync').mockReturnValue(undefined as any);
+    openSpy = vi.spyOn(fs, 'openSync').mockReturnValue(99 as any);
+    closeSpy = vi.spyOn(fs, 'closeSync').mockReturnValue(undefined as any);
   });
 
   afterEach(() => {
     existsSpy.mockRestore();
     realpathSpy.mockRestore();
     mkdirSpy.mockRestore();
+    openSpy.mockRestore();
+    closeSpy.mockRestore();
   });
 
   it('appends the registration URL when openRegistration is true', () => {
@@ -238,18 +246,24 @@ describe('spawnChromium startupOpts', () => {
   let existsSpy: ReturnType<typeof vi.spyOn>;
   let realpathSpy: ReturnType<typeof vi.spyOn>;
   let mkdirSpy: ReturnType<typeof vi.spyOn>;
+  let openSpy: ReturnType<typeof vi.spyOn>;
+  let closeSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     spawnMock.mockClear();
     existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(true);
     realpathSpy = vi.spyOn(fs, 'realpathSync').mockReturnValue('/usr/lib/chromium/chromium' as any);
     mkdirSpy = vi.spyOn(fs, 'mkdirSync').mockReturnValue(undefined as any);
+    openSpy = vi.spyOn(fs, 'openSync').mockReturnValue(99 as any);
+    closeSpy = vi.spyOn(fs, 'closeSync').mockReturnValue(undefined as any);
   });
 
   afterEach(() => {
     existsSpy.mockRestore();
     realpathSpy.mockRestore();
     mkdirSpy.mockRestore();
+    openSpy.mockRestore();
+    closeSpy.mockRestore();
   });
 
   it('omits --disable-gpu by default', () => {
@@ -286,5 +300,130 @@ describe('spawnChromium startupOpts', () => {
         chromePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       }),
     ).toThrow(/chrome_path|Chrome binary not found/i);
+  });
+});
+
+describe('spawnChromium display env and log', () => {
+  let existsSpy: ReturnType<typeof vi.spyOn>;
+  let realpathSpy: ReturnType<typeof vi.spyOn>;
+  let mkdirSpy: ReturnType<typeof vi.spyOn>;
+  let openSpy: ReturnType<typeof vi.spyOn>;
+  let closeSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    spawnMock.mockClear();
+    existsSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    realpathSpy = vi.spyOn(fs, 'realpathSync').mockReturnValue('/usr/lib/chromium/chromium' as any);
+    mkdirSpy = vi.spyOn(fs, 'mkdirSync').mockReturnValue(undefined as any);
+    openSpy = vi.spyOn(fs, 'openSync').mockReturnValue(77 as any);
+    closeSpy = vi.spyOn(fs, 'closeSync').mockReturnValue(undefined as any);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    existsSpy.mockRestore();
+    realpathSpy.mockRestore();
+    mkdirSpy.mockRestore();
+    openSpy.mockRestore();
+    closeSpy.mockRestore();
+  });
+
+  it('fills a missing display into the child env (Linux)', () => {
+    if (process.platform !== 'linux') return;
+    vi.stubEnv('DISPLAY', '');
+    vi.stubEnv('WAYLAND_DISPLAY', '');
+    vi.stubEnv('XDG_RUNTIME_DIR', '/run/user/1000');
+    spawnChromium('p', '/ext', 5555, false);
+    const opts = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
+    expect(opts.env.WAYLAND_DISPLAY).toBe('wayland-0');
+  });
+
+  it('keeps a display that is already set', () => {
+    vi.stubEnv('DISPLAY', ':7');
+    spawnChromium('p', '/ext', 5555, false);
+    const opts = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
+    expect(opts.env.DISPLAY).toBe(':7');
+  });
+
+  it('writes Chromium stderr to a per-profile log in place of stdio ignore', () => {
+    spawnChromium('p', '/ext', 5555, false);
+    const opts = spawnMock.mock.calls[0][2] as { stdio: unknown };
+    expect(opts.stdio).toEqual(['ignore', 77, 77]);
+    expect(String(openSpy.mock.calls[0][0])).toMatch(/profiles[/\\]p[/\\]chromium\.log$/);
+    expect(closeSpy).toHaveBeenCalledWith(77);
+  });
+
+  it('still spawns with stdio ignore when the log cannot be opened', () => {
+    openSpy.mockImplementation(() => { throw new Error('EACCES'); });
+    spawnChromium('p', '/ext', 5555, false);
+    const opts = spawnMock.mock.calls[0][2] as { stdio: unknown };
+    expect(opts.stdio).toBe('ignore');
+  });
+});
+
+describe('discoverDisplayEnv', () => {
+  const home = '/home/u';
+  const base = { XDG_RUNTIME_DIR: '/run/user/1000' } as NodeJS.ProcessEnv;
+  const io = (files: string[], x11: string[] = []) => ({
+    existsSync: (p: string) => files.includes(p),
+    readdirSync: (p: string) => {
+      if (p === '/tmp/.X11-unix') return x11;
+      if (p === '/run/user/1000') return files.filter((f) => f.startsWith('/run/user/1000/')).map((f) => path.basename(f));
+      throw new Error('ENOENT');
+    },
+  });
+
+  it('does nothing off Linux', () => {
+    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0']), 'darwin', home)).toEqual({});
+  });
+
+  it('does nothing when DISPLAY or WAYLAND_DISPLAY is set', () => {
+    const i = io(['/run/user/1000/wayland-0'], ['X0']);
+    expect(discoverDisplayEnv({ ...base, DISPLAY: ':3' }, i, 'linux', home)).toEqual({});
+    expect(discoverDisplayEnv({ ...base, WAYLAND_DISPLAY: 'wayland-1' }, i, 'linux', home)).toEqual({});
+  });
+
+  it('treats an empty DISPLAY as unset', () => {
+    expect(discoverDisplayEnv({ ...base, DISPLAY: '' }, io([], ['X0']), 'linux', home)).toMatchObject({ DISPLAY: ':0' });
+  });
+
+  it('prefers the Wayland socket', () => {
+    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0'], ['X0']), 'linux', home))
+      .toEqual({ WAYLAND_DISPLAY: 'wayland-0' });
+  });
+
+  it('picks the lowest X socket numerically and adds ~/.Xauthority when it exists', () => {
+    expect(discoverDisplayEnv(base, io(['/home/u/.Xauthority'], ['X10', 'X2', 'junk', 'X1']), 'linux', home))
+      .toEqual({ DISPLAY: ':1', XAUTHORITY: '/home/u/.Xauthority' });
+  });
+
+  it('adds no XAUTHORITY when none exists, and never replaces a set one', () => {
+    expect(discoverDisplayEnv(base, io([], ['X0']), 'linux', home)).toEqual({ DISPLAY: ':0' });
+    expect(discoverDisplayEnv({ ...base, XAUTHORITY: '/x/auth' }, io(['/home/u/.Xauthority'], ['X0']), 'linux', home))
+      .toEqual({ DISPLAY: ':0' });
+  });
+
+  it('falls back to the GDM Xwayland auth file under XDG_RUNTIME_DIR', () => {
+    const f = '/run/user/1000/.mutter-Xwaylandauth.ABC123';
+    expect(discoverDisplayEnv(base, io([f], ['X0']), 'linux', home))
+      .toEqual({ DISPLAY: ':0', XAUTHORITY: f });
+  });
+
+  it('finds nothing without a socket', () => {
+    expect(discoverDisplayEnv(base, io([]), 'linux', home)).toEqual({});
+  });
+});
+
+describe('chromiumExitMessage', () => {
+  it('names the log and says no display was found when Chromium reports a missing X server', () => {
+    const msg = chromiumExitMessage('p', () => '[1:1:1] Missing X server or $DISPLAY\n');
+    expect(msg).toMatch(/no display found/i);
+    expect(msg).toMatch(/profiles[/\\]p[/\\]chromium\.log/);
+    expect(msg).not.toMatch(/disable_gpu/);
+  });
+
+  it('keeps the GPU hint for any other exit', () => {
+    expect(chromiumExitMessage('p', () => 'segfault')).toMatch(/disable_gpu/);
+    expect(chromiumExitMessage('p', () => { throw new Error('ENOENT'); })).toMatch(/disable_gpu/);
   });
 });

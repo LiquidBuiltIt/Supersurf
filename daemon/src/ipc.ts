@@ -33,7 +33,7 @@ import { isProfileMethod } from './profiles/types';
 import type { ProfileRegistry } from './profiles/registry';
 import type { Matchmaker } from './profiles/matchmaker';
 import type { PooledConnection } from './profiles/types';
-import { spawnChromium, appendPidLog } from './profiles/chrome';
+import { spawnChromium, appendPidLog, chromiumExitMessage } from './profiles/chrome';
 import { getExtensionDir, isExtensionCached } from './profiles/extension-source';
 import { shouldKeepBrowserOnSessionEnd } from './profiles/keep-browser';
 
@@ -760,11 +760,7 @@ export class IPCServer implements SessionHost {
     const death = new Promise<never>((_, reject) => {
       watcher = setInterval(() => {
         if (!this.profileRegistry.isRunning(profile)) {
-          reject(new Error(
-            `Chromium for profile '${profile}' exited before the extension connected. ` +
-            `Check ~/.supersurf/logs/daemon.log; if the GPU driver is the cause, set ` +
-            '`profiles.startup_opts.disable_gpu: true` in ~/.supersurf/config.json.',
-          ));
+          reject(new Error(chromiumExitMessage(profile)));
         }
       }, 1000);
     });
