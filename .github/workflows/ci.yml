@@ -177,3 +177,67 @@ jobs:
           path: ${{ runner.temp }}/t
           retention-days: 3
           if-no-files-found: ignore
+
+  windows-map:
+    # Advisory: runs every unit suite on Windows and uploads which test files pass.
+    # The shim build stays red until the epic adds the _windows.go files; that is expected.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/shim/go.mod
+          cache: false # no go.sum: the shim is stdlib only
+      - run: npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
+      - run: npm ci
+      # Same tolerance as unit (windows), so the allow-list is measured under the same conditions.
+      - run: npm run build || echo "::warning::npm run build failed on Windows"
+      - name: Run every unit suite, one JSON report per package
+        run: |
+          mkdir -p "$RUNNER_TEMP/map"
+          for pkg in shared engine daemon server cli extension; do
+            (cd "$pkg" && npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/map/$pkg.json") || true
+          done
+          npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/map/scripts.json" || true
+      - name: Build the shim for Windows
+        working-directory: server/shim
+        run: |
+          if go build ./... > "$RUNNER_TEMP/map/shim-build.txt" 2>&1; then echo "shim build: ok" | tee -a "$RUNNER_TEMP/map/shim-build.txt"
+          else echo "shim build: failed (expected until the _windows.go files exist)" | tee -a "$RUNNER_TEMP/map/shim-build.txt"; fi
+      - run: npx tsx scripts/windows-map.ts "$RUNNER_TEMP/map"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-map
+          path: ${{ runner.temp }}/map
+          retention-days: 14
+
+  unit-windows:
+    # Required: only the files in scripts/windows-allowlist.json.
+    name: unit (windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
+      - run: npm ci
+      - run: npm run build || echo "::warning::npm run build failed on Windows"
+      - run: npm run test.windows
