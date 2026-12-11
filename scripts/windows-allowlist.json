@@ -12,7 +12,6 @@
     "tests/keychain.macos.test.ts",
     "tests/logger.registry.test.ts",
     "tests/logger.rotation.test.ts",
-    "tests/relay.test.ts",
     "tests/version-state.test.ts"
   ],
   "engine": [
