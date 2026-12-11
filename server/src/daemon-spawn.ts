@@ -175,11 +175,7 @@ export async function ensureDaemon(port: number = 5555, debug: boolean = false, 
 
   if (debug) args.push('--debug');
 
-  // Spawn via login shell so the daemon inherits the user's env vars
-  // (e.g. SUPERSURF_EXPERIMENTS from .zshrc/.bashrc). MCP clients like
-  // IDEs don't source shell profiles, so process.env is incomplete.
-  const shell = process.env.SHELL || '/bin/bash';
-  const fullCmd = [command, ...args].map(a => `'${a}'`).join(' ');
+  const fullCmd = [command, ...args].join(' ');
 
   const env = { ...process.env };
   if (experiments.length > 0) {
@@ -193,15 +189,15 @@ export async function ensureDaemon(port: number = 5555, debug: boolean = false, 
   let errFd: number | undefined;
   try { errFd = fs.openSync(startupLogPath(), 'w'); } catch { errFd = undefined; }
 
-  const child = spawn(shell, ['-ilc', fullCmd], {
+  const child = spawn(command, args, {
     detached: true,
     stdio: ['ignore', 'ignore', errFd ?? 'ignore'],
     env,
   });
 
-  // Watch for the daemon dying before it ever becomes ready. The child is the
-  // login shell wrapping node; it exits with node's exit code, so a bind
-  // failure surfaces here as a non-zero exit while the socket never appears.
+  // Watch for the daemon dying before it ever becomes ready. The child is
+  // node itself, so a bind failure surfaces here as a non-zero exit while
+  // the socket never appears.
   let exited: { code: number | null; signal: NodeJS.Signals | null } | null = null;
   child.on('exit', (code, signal) => { exited = { code, signal }; });
   child.on('error', () => { exited = { code: null, signal: null }; });
