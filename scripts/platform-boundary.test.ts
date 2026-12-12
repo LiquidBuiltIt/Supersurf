@@ -24,15 +24,10 @@ const PLATFORM_ALLOWED = new Set(['daemon/src/profiles/chrome.ts', 'shared/keych
 
 /** Sites not yet behind a seam: rule -> file -> count. Each seam PR deletes its rows. Empty when done. */
 const BASELINE: Record<string, Record<string, number>> = {
-  kill: {
-    'daemon/src/cli-commands.ts': 2, 'daemon/src/handoff.ts': 3, 'daemon/src/ipc.ts': 1, 'daemon/src/main.ts': 4,
-    'daemon/src/profiles/chrome.ts': 1, 'daemon/src/profiles/registry.ts': 1, 'server/src/daemon-spawn.ts': 2,
-  },
   net: {
     'daemon/src/cli-commands.ts': 1, 'daemon/src/handoff.ts': 1, 'daemon/src/ipc.ts': 1,
     'server/src/daemon-spawn.ts': 1, 'shared/daemon-ipc/client.ts': 1, 'shared/daemon-paths.ts': 1,
   },
-  proc: { 'daemon/src/handoff.ts': 1, 'daemon/src/resume.ts': 2 },
 };
 
 function tsFiles(): string[] {

@@ -13,7 +13,7 @@
 import fs from 'fs';
 import net from 'net';
 import { spawn } from 'child_process';
-import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive } from 'shared';
+import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess } from 'shared';
 
 export { isDaemonRunning };
 
@@ -81,14 +81,14 @@ export async function stopDaemon(): Promise<void> {
 
   if (pid !== null && isProcessAlive(pid)) {
     log(`Stopping daemon (pid=${pid})`);
-    try { process.kill(pid, 'SIGTERM'); } catch {}
+    try { stopProcess(pid); } catch {}
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline && isProcessAlive(pid)) {
       await new Promise(r => setTimeout(r, 100));
     }
     if (isProcessAlive(pid)) {
       log(`Daemon did not exit on SIGTERM, sending SIGKILL (pid=${pid})`);
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      try { stopProcess(pid, { force: true }); } catch {}
     }
   }
 

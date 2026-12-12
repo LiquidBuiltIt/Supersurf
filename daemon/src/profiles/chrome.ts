@@ -9,7 +9,7 @@ import path from 'path';
 import os from 'os';
 import { execSync, spawn, type ChildProcess } from 'child_process';
 import type { FileLogger } from 'shared';
-import { daemonCommand } from 'shared';
+import { daemonCommand, stopProcess } from 'shared';
 import type { PidLogEntry } from './types';
 
 const SUPERSURF_DIR = path.join(os.homedir(), '.supersurf');
@@ -337,7 +337,7 @@ export function findOrphanPids(entries: PidLogEntry[]): number[] {
 export function killOrphanPids(pids: number[]): void {
   for (const pid of pids) {
     try {
-      process.kill(pid, 'SIGTERM');
+      stopProcess(pid, { tree: true });
       debugLog(`Killed orphan Chromium process: ${pid}`);
       appendPidLog({ action: 'kill', profile: 'orphan', pid, ts: new Date().toISOString() });
     } catch {

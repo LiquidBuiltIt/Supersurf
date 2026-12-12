@@ -20,6 +20,7 @@ import {
   isProcessAlive,
   findShimBinary,
   probeShim,
+  stopProcess,
 } from 'shared';
 
 export const SUPERSURF_DIR = supersurfDir();
@@ -237,7 +238,7 @@ export function observe(): void {
 // ─── Stop Command ───────────────────────────────────────────
 
 /** Stop the running daemon by sending SIGTERM to the PID in the PID file. */
-export function stopDaemon(): boolean {
+export async function stopDaemon(): Promise<boolean> {
   if (!fs.existsSync(PID_FILE)) {
     console.log('Daemon not running (no PID file)');
     return false;
@@ -258,7 +259,7 @@ export function stopDaemon(): boolean {
   }
 
   try {
-    process.kill(pid, 'SIGTERM');
+    stopProcess(pid);
   } catch (err: any) {
     console.error(`Failed to stop daemon (pid ${pid}): ${err.message}`);
     return false;
@@ -271,14 +272,12 @@ export function stopDaemon(): boolean {
       console.log(`Daemon stopped (pid ${pid})`);
       return true;
     }
-    // Busy-wait in small increments (sync — this is a CLI command, not the server)
-    const waitUntil = Date.now() + 100;
-    while (Date.now() < waitUntil) { /* spin */ }
+    await new Promise((r) => setTimeout(r, 100));
   }
 
   // Still alive after 5s — escalate to SIGKILL
   try {
-    process.kill(pid, 'SIGKILL');
+    stopProcess(pid, { force: true });
     console.log(`Daemon killed (pid ${pid}) — did not exit gracefully`);
   } catch {}
 

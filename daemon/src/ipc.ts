@@ -21,7 +21,7 @@ import fs from 'fs';
 import net from 'net';
 import crypto from 'crypto';
 import type { FileLogger } from 'shared';
-import { daemonCommand } from 'shared';
+import { daemonCommand, stopProcess } from 'shared';
 import type { ExtensionBridge } from './extension-bridge';
 import type { SessionRegistry } from './session';
 import type { SessionSink } from './types';
@@ -485,7 +485,7 @@ export class IPCServer implements SessionHost {
         ) {
           debugLog(`Last session for profile "${profileId}" disconnected — killing Chromium (pid ${pid})`);
           try {
-            process.kill(pid, 'SIGTERM');
+            stopProcess(pid, { tree: true });
             appendPidLog({ action: 'kill', profile: profileId, pid, ts: new Date().toISOString() });
           } catch {}
           this.profileRegistry.clearRunningPid(profileId);

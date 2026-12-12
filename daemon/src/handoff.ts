@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import net from 'net';
 import { spawn as nodeSpawn } from 'child_process';
-import { supersurfDir, sockPath, pidPath, isProcessAlive } from 'shared';
+import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess } from 'shared';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -148,13 +148,10 @@ export function connectTo(sock: string): Promise<net.Socket> {
   });
 }
 
-/** True when `pid` is gone or a zombie (state Z in /proc: dead, but its parent has not reaped it, so `kill(pid, 0)` still succeeds). Without /proc only `isProcessAlive` applies. */
+/** True when `pid` is gone or a zombie (dead, but its parent has not reaped it, so `kill(pid, 0)` still succeeds). Where zombies cannot be seen only `isProcessAlive` applies. */
 export function hasExited(pid: number): boolean {
   if (!isProcessAlive(pid)) return true;
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z';
-  } catch { return false; }
+  return isZombie(pid);
 }
 
 const inoOf = (p: string): number | null => { try { return fs.statSync(p).ino; } catch { return null; } };
@@ -209,7 +206,7 @@ export class Handoff {
   get past(): boolean { return this.state === 'committing' || this.state === 'committed'; }
 
   private killPid(pid: number): void {
-    try { (this.o.kill ?? ((p: number) => process.kill(p, 'SIGKILL')))(pid); } catch {}
+    try { (this.o.kill ?? ((p: number) => stopProcess(p, { force: true })))(pid); } catch {}
   }
 
   /** Crash and abort path: kill the successor and unlink `.next`. Sync. */
@@ -325,7 +322,7 @@ export class Handoff {
     const pids = o.killOwnedChromium();
     const until = now() + (o.browserWaitMs ?? 5000);
     while (pids.some(isProcessAlive) && now() < until) await sleep(pollMs);
-    for (const p of pids) if (isProcessAlive(p)) { try { process.kill(p, 'SIGKILL'); } catch {} }
+    for (const p of pids) if (isProcessAlive(p)) { try { stopProcess(p, { force: true, tree: true }); } catch {} }
     try { await o.stopShims(); } catch (err: any) { o.log(`[Handoff] shim stop failed: ${err?.message ?? err}`); }
     try { await o.endSessions(); } catch (err: any) { o.log(`[Handoff] ending sessions failed: ${err?.message ?? err}`); }
     await sleep(o.drainMs ?? 50); // let accepted-but-unread backlog connections get their `restarting` reply
@@ -414,7 +411,7 @@ export async function waitOldExit(
   while (!exited(oldpid) && Date.now() < until) await sleep(25);
   if (exited(oldpid)) return;
   log(`old daemon ${oldpid} still alive after ${limitMs} ms: SIGKILL (N7)`);
-  try { (o.kill ?? ((p: number) => process.kill(p, 'SIGKILL')))(oldpid); } catch {}
+  try { (o.kill ?? ((p: number) => stopProcess(p, { force: true })))(oldpid); } catch {}
   const postUntil = Date.now() + (o.postKillMs ?? 2000);
   while (!exited(oldpid) && Date.now() < postUntil) await sleep(25);
   if (!exited(oldpid)) log(`old daemon ${oldpid} still not gone after the SIGKILL: going on`);
