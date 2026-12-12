@@ -312,12 +312,12 @@ func (r *Relay) daemonLoop() {
 }
 
 func (r *Relay) dialRegister() (net.Conn, *lineReader, error) {
-	c, err := net.Dial("unix", r.cfg.Sock)
+	c, err := dialEndpoint(r.cfg.Sock, 0)
 	if err != nil && r.cfg.Ensure != nil {
 		if eerr := r.cfg.Ensure(); eerr != nil {
 			return nil, nil, fmt.Errorf("the daemon is not running and could not be started: %v", eerr)
 		}
-		c, err = net.Dial("unix", r.cfg.Sock)
+		c, err = dialEndpoint(r.cfg.Sock, 0)
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("the daemon is not running (no socket at %s)", r.cfg.Sock)

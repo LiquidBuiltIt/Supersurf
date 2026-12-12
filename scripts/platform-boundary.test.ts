@@ -33,7 +33,6 @@ const BASELINE: Record<string, Record<string, number>> = {
     'server/src/daemon-spawn.ts': 1, 'shared/daemon-ipc/client.ts': 1, 'shared/daemon-paths.ts': 1,
   },
   proc: { 'daemon/src/handoff.ts': 1, 'daemon/src/resume.ts': 2 },
-  go: { 'server/shim/ensure.go': 3, 'server/shim/relay.go': 2 },
 };
 
 function tsFiles(): string[] {
@@ -70,7 +69,7 @@ describe('platform boundary', () => {
   it('every _unix.go file is kept out of Windows builds', () => {
     const shim = resolve(ROOT, 'server/shim');
     for (const name of readdirSync(shim).filter((n) => n.endsWith('_unix.go'))) {
-      expect(readFileSync(resolve(shim, name), 'utf8').startsWith('//go:build !windows\n'), name).toBe(true);
+      expect(/^\/\/go:build !windows\r?\n/.test(readFileSync(resolve(shim, name), 'utf8')), name).toBe(true);
     }
   });
 });

@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -235,11 +233,11 @@ func lockFile(path string, timeout time.Duration) (*os.File, error) {
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
+		locked, err := tryLock(f)
+		if locked {
 			return f, nil
 		}
-		if err != syscall.EWOULDBLOCK || time.Now().After(deadline) {
+		if err != nil || time.Now().After(deadline) {
 			f.Close()
 			return nil, fmt.Errorf("spawn.lock is held by another process")
 		}
@@ -567,7 +565,7 @@ func Ensure(o EnsureOpts) error {
 }
 
 func daemonUp(home string) bool {
-	c, err := net.DialTimeout("unix", sockPath(home), time.Second)
+	c, err := dialEndpoint(sockPath(home), time.Second)
 	if err != nil {
 		return false
 	}
@@ -652,7 +650,7 @@ func spawnDaemon(o EnsureOpts, dir string, e *entry) error {
 		cmd.Env = append(cmd.Env, "SUPERSURF_DEV_ENVIRONMENT="+o.DevRoot)
 	}
 	cmd.Dir = o.Home
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	cmd.Stdin, cmd.Stdout = nil, nil
 	if errFile != nil {
 		cmd.Stderr = errFile
