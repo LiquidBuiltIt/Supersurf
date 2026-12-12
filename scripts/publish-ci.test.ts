@@ -1,13 +1,13 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, it, expect } from 'vitest';
-import { STEPS, UNIT_SUITES, ciVerdict, waitForCi, nonBumpFiles } from './publish-ci';
+import { STEPS, UNIT_SUITES, GATED_RUNS, ciVerdict, waitForCi, nonBumpFiles } from './publish-ci';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 
 type Run = { name: string; status: string; conclusion: string | null; id?: number };
 const done = (name: string, conclusion = 'success'): Run => ({ name, status: 'completed', conclusion });
-const units = (conclusion = 'success') => UNIT_SUITES.map((s) => done(`unit (${s})`, conclusion));
+const units = (conclusion = 'success') => GATED_RUNS.map((n) => done(n, conclusion));
 const body = (runs: Run[]) => ({ total_count: runs.length, check_runs: runs });
 
 describe('STEPS', () => {
@@ -26,13 +26,21 @@ describe('UNIT_SUITES', () => {
     expect([...UNIT_SUITES].sort()).toEqual([...matrix].sort());
     expect(UNIT_SUITES).toHaveLength(8);
   });
+  it('ci.yml has a unit (windows) job, and it is the one gated run outside the matrix', () => {
+    expect(read('.github/workflows/ci.yml')).toContain('name: unit (windows)');
+    expect(GATED_RUNS).toEqual([...UNIT_SUITES.map((s) => `unit (${s})`), 'unit (windows)']);
+  });
+  it('a missing unit (windows) run keeps the verdict pending', () => {
+    const runs = UNIT_SUITES.map((s) => done(`unit (${s})`));
+    expect(ciVerdict(body(runs))).toMatchObject({ state: 'pending', detail: 'unit (windows) (not started)' });
+  });
   it('ci.yml runs on a push to main (the publish waits on that run)', () => {
     expect(read('.github/workflows/ci.yml')).toMatch(/push:\s*\n\s*branches: \[main\]/);
   });
 });
 
 describe('ciVerdict', () => {
-  it('is success when all 8 unit runs are green', () => {
+  it('is success when all 9 gated unit runs are green', () => {
     expect(ciVerdict(body(units())).state).toBe('success');
   });
   it('is failure when a unit run failed, even while others are still running', () => {

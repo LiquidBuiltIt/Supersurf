@@ -8,16 +8,18 @@ import { VERSION_TARGETS, EXTENSION_CHANGELOG_JSON } from './bump-helpers';
 export const STEPS = ['push-main', 'wait-ci', 'tag', 'publish-daemon', 'publish-server', 'push-tag', 'github-release', 'cws'] as const;
 export type StepName = (typeof STEPS)[number];
 
-/** The `unit` matrix in `.github/workflows/ci.yml` (a test keeps the two in sync). Only these gate a release. */
+/** The `unit` matrix in `.github/workflows/ci.yml` (a test keeps the two in sync). */
 export const UNIT_SUITES = ['shared', 'engine', 'daemon', 'server', 'cli', 'extension', 'scripts', 'shim'];
-const ADVISORY = ['smoke', 'clients'];
+/** Every run that gates a release: the 8 Linux unit runs plus `unit (windows)` (the allow-listed Windows tests). */
+export const GATED_RUNS = [...UNIT_SUITES.map((s) => `unit (${s})`), 'unit (windows)'];
+const ADVISORY = ['smoke', 'clients', 'windows-map'];
 
 const CHECK_RUNS = (repo: string, sha: string) => `https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100`;
 
 type CheckRun = { id?: number; name: string; status: string; conclusion: string | null };
 export type Verdict = { state: 'pending' | 'success' | 'failure'; detail: string; advisory: string[] };
 
-/** Gate on the 8 unit runs only. A failed unit run wins over a pending one; a missing run is pending (not created yet). */
+/** Gate on the 9 gated unit runs only. A failed run wins over a pending one; a missing run is pending (not created yet). */
 export function ciVerdict(body: { check_runs?: CheckRun[] }): Verdict {
   // A re-run adds a second run with the same name: the newest (highest id) counts.
   const latest = new Map<string, CheckRun>();
@@ -29,8 +31,7 @@ export function ciVerdict(body: { check_runs?: CheckRun[] }): Verdict {
     .map((r) => `${r.name}: ${r.status === 'completed' ? r.conclusion : r.status} (advisory)`);
   const failed: string[] = [];
   const waiting: string[] = [];
-  for (const suite of UNIT_SUITES) {
-    const name = `unit (${suite})`;
+  for (const name of GATED_RUNS) {
     const r = latest.get(name);
     if (!r) waiting.push(`${name} (not started)`);
     else if (r.status !== 'completed') waiting.push(`${name} (${r.status})`);
@@ -38,7 +39,7 @@ export function ciVerdict(body: { check_runs?: CheckRun[] }): Verdict {
   }
   if (failed.length) return { state: 'failure', detail: failed.join(', '), advisory };
   if (waiting.length) return { state: 'pending', detail: waiting.join(', '), advisory };
-  return { state: 'success', detail: `all ${UNIT_SUITES.length} unit runs green`, advisory };
+  return { state: 'success', detail: `all ${GATED_RUNS.length} unit runs green`, advisory };
 }
 
 export type WaitOpts = {
