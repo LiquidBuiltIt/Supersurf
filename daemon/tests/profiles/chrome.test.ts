@@ -13,6 +13,7 @@ import {
   spawnChromium,
   discoverDisplayEnv,
   chromiumExitMessage,
+  CHROMIUM_LOOKUP,
 } from '../../src/profiles/chrome';
 import type { PidLogEntry } from '../../src/profiles/types';
 
@@ -425,5 +426,30 @@ describe('chromiumExitMessage', () => {
   it('keeps the GPU hint for any other exit', () => {
     expect(chromiumExitMessage('p', () => 'segfault')).toMatch(/disable_gpu/);
     expect(chromiumExitMessage('p', () => { throw new Error('ENOENT'); })).toMatch(/disable_gpu/);
+  });
+});
+
+describe('CHROMIUM_LOOKUP', () => {
+  it('linux and darwin share one row: the paths and names findChromiumBinary always used, in order', () => {
+    expect(CHROMIUM_LOOKUP.linux).toBe(CHROMIUM_LOOKUP.darwin);
+    expect(CHROMIUM_LOOKUP.linux!.paths(process.env)).toEqual([
+      '/opt/homebrew/bin/chromium',
+      '/opt/homebrew/bin/google-chrome',
+      '/usr/local/bin/chromium',
+      '/usr/local/bin/google-chrome',
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/opt/google/chrome/google-chrome',
+    ]);
+    expect(CHROMIUM_LOOKUP.linux!.lookupCmd).toBe('which');
+    expect(CHROMIUM_LOOKUP.linux!.names).toEqual(['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']);
+  });
+
+  it('has no Windows row yet', () => {
+    expect(CHROMIUM_LOOKUP.win32).toBeUndefined();
   });
 });

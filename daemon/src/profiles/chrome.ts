@@ -21,8 +21,17 @@ const debugLog = (...args: unknown[]) => {
   else if ((global as any).DAEMON_DEBUG) console.error('[Chrome]', ...args);
 };
 
+/** How to find Chromium on one OS: fixed paths first, then a PATH lookup per binary name. */
+export interface ChromiumLookup {
+  /** Fixed install paths in priority order. A function so an OS can build them from env (%LOCALAPPDATA%). */
+  paths: (env: NodeJS.ProcessEnv) => string[];
+  /** PATH lookup command (`which <name>`). */
+  lookupCmd: string;
+  names: string[];
+}
+
 /** Known Chromium-family binary paths to check (macOS/Linux). */
-const CHROMIUM_PATHS = [
+const POSIX_PATHS = [
   // macOS (Homebrew)
   '/opt/homebrew/bin/chromium',
   '/opt/homebrew/bin/google-chrome',
@@ -39,8 +48,14 @@ const CHROMIUM_PATHS = [
   '/opt/google/chrome/google-chrome',
 ];
 
-/** Binary names to look up via `which` as a fallback after the path list. */
-const WHICH_NAMES = ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'];
+const POSIX_LOOKUP: ChromiumLookup = {
+  paths: () => POSIX_PATHS,
+  lookupCmd: 'which',
+  names: ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'],
+};
+
+/** Chromium lookup per OS. An OS with no row uses the POSIX row, as every OS did before this table. */
+export const CHROMIUM_LOOKUP: Partial<Record<NodeJS.Platform, ChromiumLookup>> = { linux: POSIX_LOOKUP, darwin: POSIX_LOOKUP };
 
 /**
  * Return true if the binary resolves to a path under /snap/.
@@ -58,13 +73,14 @@ export function isSnapBinary(binPath: string): boolean {
 
 /** Collect every Chromium-family binary on the system (Snap or otherwise). */
 function collectCandidates(): string[] {
+  const lookup = CHROMIUM_LOOKUP[process.platform] ?? POSIX_LOOKUP;
   const candidates: string[] = [];
-  for (const p of CHROMIUM_PATHS) {
+  for (const p of lookup.paths(process.env)) {
     if (fs.existsSync(p) && !candidates.includes(p)) candidates.push(p);
   }
-  for (const name of WHICH_NAMES) {
+  for (const name of lookup.names) {
     try {
-      const result = execSync(`which ${name}`, { stdio: 'pipe', encoding: 'utf8' }).trim();
+      const result = execSync(`${lookup.lookupCmd} ${name}`, { stdio: 'pipe', encoding: 'utf8' }).trim();
       if (result && !candidates.includes(result)) candidates.push(result);
     } catch {}
   }
