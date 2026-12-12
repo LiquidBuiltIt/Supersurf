@@ -70,3 +70,4 @@ export { stopProcess, isZombie, processArgv, canInspectProcesses } from './platf
 export type { StopOptions } from './platform/process';
 export { connectEndpoint, listenEndpoint, isEndpointLive, endpointId, sameEndpoint, endpointNode } from './platform/endpoint';
 export type { EndpointId } from './platform/endpoint';
+export { replaceFile } from './platform/fs';

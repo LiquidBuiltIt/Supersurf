@@ -15,6 +15,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { replaceFile } from '../platform/fs';
 
 export const LOG_ROOT = path.join(os.homedir(), '.supersurf', 'logs');
 const DEFAULT_TRUNCATE_LEN = 120;
@@ -89,7 +90,7 @@ export class FileLogger {
     try { size = fs.statSync(this.logFilePath).size; } catch { /* missing file counts as empty */ }
     if (size === 0 || size + incoming <= this._maxBytes!) return;
     try {
-      fs.renameSync(this.logFilePath, this.logFilePath + '.1');
+      replaceFile(this.logFilePath, this.logFilePath + '.1');
     } catch {
       // keep appending to the same file rather than lose the line
     }

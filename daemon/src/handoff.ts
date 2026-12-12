@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import type net from 'net';
 import { spawn as nodeSpawn } from 'child_process';
-import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess, connectEndpoint, endpointNode } from 'shared';
+import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess, connectEndpoint, endpointNode, replaceFile } from 'shared';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -47,7 +47,7 @@ export function writeEntry(e: Entry): void {
   fs.mkdirSync(handoffDir(), { recursive: true, mode: 0o700 });
   const tmp = `${entryFile()}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(e), { mode: 0o600 });
-  fs.renameSync(tmp, entryFile());
+  replaceFile(tmp, entryFile());
 }
 
 /**
@@ -298,10 +298,10 @@ export class Handoff {
       const commitLine = JSON.stringify({ type: 'takeover_commit', oldpid: process.pid, userOwned: o.userOwned() }) + '\n';
       o.prepareResume?.(); // synchronous from here to setRestarting: no session can register in between
       fs.writeFileSync(PID + '.tmp', String(cpid), { mode: 0o600 });
-      fs.renameSync(PID + '.tmp', PID);
+      replaceFile(PID + '.tmp', PID);
       this.state = 'committing';
       o.fault?.('after-pid-rename');
-      fs.renameSync(NEXT, SOCK);
+      replaceFile(NEXT, SOCK);
       try { appendSpawn({ pid: cpid, entryVersion: entry.version, outcome: 'handoff_committed' }, now); } catch (e: any) { o.log(`[Handoff] commit record failed: ${e?.message ?? e}`); }
       cc.write(commitLine);
       this.state = 'committed';
@@ -376,7 +376,7 @@ export function waitForCommit(w: WaitForCommitOptions): Promise<CommitResult> {
       if (!oldAlive) {
         if (pidIsMe) {
           w.log('old daemon gone, daemon.pid is mine: treating as commit (N5)');
-          try { if (fs.existsSync(NEXT)) fs.renameSync(NEXT, SOCK); } catch {}
+          try { if (fs.existsSync(NEXT)) replaceFile(NEXT, SOCK); } catch {}
           if (endpointNode(SOCK) !== w.ownNode) {
             // `.next` is gone and daemon.sock is not this process's listener: nothing can serve. Free the pidfile.
             try { fs.unlinkSync(pidPath()); } catch {}
