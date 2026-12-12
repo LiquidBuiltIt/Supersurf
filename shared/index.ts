@@ -66,3 +66,5 @@ export {
 
 export { validPort, shimTarget, findShimBinary, probeShim, shimArgs, execReplace, readRelaySwitch } from './relay';
 export type { ExecDeps } from './relay';
+export { stopProcess, isZombie, processArgv, canInspectProcesses } from './platform/process';
+export type { StopOptions } from './platform/process';
