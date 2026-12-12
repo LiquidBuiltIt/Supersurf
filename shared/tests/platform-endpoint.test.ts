@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { connectEndpoint, listenEndpoint, isEndpointLive } from '../platform/endpoint';
+import { connectEndpoint, listenEndpoint, isEndpointLive, endpointId, sameEndpoint, endpointNode } from '../platform/endpoint';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-ep-')); });
@@ -39,5 +39,32 @@ describe('endpoint transport', () => {
 
   it('isEndpointLive is false with nothing listening', async () => {
     expect(await isEndpointLive(path.join(dir, 'none.sock'))).toBe(false);
+  });
+});
+
+describe('endpoint identity', () => {
+  it('names one file the same way twice and two files differently', () => {
+    const a = path.join(dir, 'a'); const b = path.join(dir, 'b');
+    fs.writeFileSync(a, ''); fs.writeFileSync(b, '');
+    const id = endpointId(a);
+    expect(typeof id.node).toBe('string');
+    expect(endpointNode(a)).toBe(id.node);
+    expect(sameEndpoint(id, endpointId(a))).toBe(true);
+    expect(sameEndpoint(id, endpointId(b))).toBe(false);
+  });
+
+  it('a ctime change breaks sameness (inode reuse guard)', async () => {
+    const a = path.join(dir, 'a');
+    fs.writeFileSync(a, '');
+    const id = endpointId(a);
+    await new Promise((r) => setTimeout(r, 20));
+    fs.chmodSync(a, 0o600);
+    expect(endpointId(a).node).toBe(id.node);
+    expect(sameEndpoint(id, endpointId(a))).toBe(false);
+  });
+
+  it('endpointNode is null and endpointId throws for a missing file', () => {
+    expect(endpointNode(path.join(dir, 'none'))).toBeNull();
+    expect(() => endpointId(path.join(dir, 'none'))).toThrow(/ENOENT/);
   });
 });

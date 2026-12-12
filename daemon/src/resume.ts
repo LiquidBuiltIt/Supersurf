@@ -7,7 +7,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { supersurfDir, canInspectProcesses, processArgv } from 'shared';
+import { supersurfDir, canInspectProcesses, processArgv, replaceFile } from 'shared';
 
 export const snapshotPath = (): string => path.join(supersurfDir(), 'daemon', 'resume.json');
 
@@ -33,7 +33,7 @@ export function writeSnapshot(s: Snapshot): void {
   const p = snapshotPath();
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p + '.tmp', JSON.stringify(s), { mode: 0o600 });
-  fs.renameSync(p + '.tmp', p);
+  replaceFile(p + '.tmp', p);
 }
 
 export function deleteSnapshot(): boolean {

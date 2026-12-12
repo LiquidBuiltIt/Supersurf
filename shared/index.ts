@@ -68,4 +68,6 @@ export { validPort, shimTarget, findShimBinary, probeShim, shimArgs, execReplace
 export type { ExecDeps } from './relay';
 export { stopProcess, isZombie, processArgv, canInspectProcesses } from './platform/process';
 export type { StopOptions } from './platform/process';
-export { connectEndpoint, listenEndpoint, isEndpointLive } from './platform/endpoint';
+export { connectEndpoint, listenEndpoint, isEndpointLive, endpointId, sameEndpoint, endpointNode } from './platform/endpoint';
+export type { EndpointId } from './platform/endpoint';
+export { replaceFile } from './platform/fs';

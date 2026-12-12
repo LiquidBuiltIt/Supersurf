@@ -41,3 +41,21 @@ export function isEndpointLive(file: string): Promise<boolean> {
     s.setTimeout(1000, () => done(true));
   });
 }
+
+/** What names one endpoint instance: inode (as a string) plus ctime. A recycled inode alone does not prove sameness. */
+export interface EndpointId { node: string; ctimeMs: number }
+
+/** Identity of the endpoint at `file` (lstat). Throws when it is missing. */
+export function endpointId(file: string): EndpointId {
+  const { ino, ctimeMs } = fs.lstatSync(file);
+  return { node: String(ino), ctimeMs };
+}
+
+export function sameEndpoint(a: EndpointId, b: EndpointId): boolean {
+  return a.node === b.node && a.ctimeMs === b.ctimeMs;
+}
+
+/** Node part only (stat, follows links), or null when `file` is missing. */
+export function endpointNode(file: string): string | null {
+  try { return String(fs.statSync(file).ino); } catch { return null; }
+}
