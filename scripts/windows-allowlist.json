@@ -173,6 +173,7 @@
     "scripts/install-latest.test.ts",
     "scripts/install-plugin.test.ts",
     "scripts/lockfile.test.ts",
+    "scripts/platform-boundary.test.ts",
     "scripts/plugin-skill-drift.test.ts",
     "scripts/plugin-skills.test.ts",
     "scripts/publish-ci.test.ts",
