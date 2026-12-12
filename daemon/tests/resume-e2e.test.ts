@@ -115,13 +115,19 @@ async function boot(env: Record<string, string> = {}, profile: string | null = '
   }
 }
 
-/** The hand-off through the real CLI. */
-async function handoff(c: Ctx): Promise<number> {
+/**
+ * The hand-off through the real CLI. The CLI returns at the commit, before the shim has read `restarting`;
+ * a call sent in that window goes out on the old connection and fails once by design. So, unless the shim
+ * is held stopped, wait for the successor's `list_changed`: the shim then relays on the new connection.
+ */
+async function handoff(c: Ctx, shimReconnects = true): Promise<number> {
+  const from = c.shim.lines.length;
   const r = await c.rig.restart(60_000);
   expect(r.out, 'restart output').toMatch(/restarted/i);
   expect(r.code).toBe(0);
   const pid = (await c.rig.status()).pid;
   expect(pid).not.toBe(c.oldpid);
+  if (shimReconnects) await waitFor(() => c.shim.lines.slice(from).some((l) => l.method === 'notifications/tools/list_changed'), 30_000, 'the shim to reconnect to the successor');
   return pid;
 }
 
@@ -284,7 +290,7 @@ describe.skipIf(!!missing)('E9 resume end to end (real daemons, Go shim, headles
     it('grace expiry: parked sessions are torn down and the browser is killed', async () => {
       const c = await boot({ SUPERSURF_TEST_RESUME_GRACE_MS: '4000' });
       c.shim.stop(); // SIGSTOP: the socket stays open, but nobody re-registers
-      await handoff(c);
+      await handoff(c, false);
       expect((await c.rig.status()).sessions.some((x: any) => x.sessionId === 'agent-a')).toBe(true); // parked
       await waitFor(() => !alive(c.browser), 30_000, 'the browser to be killed at the grace end');
       await waitFor(async () => !(await c.rig.status()).sessions.some((x: any) => x.sessionId === 'agent-a'), 10_000, 'the parked session to be torn down');
