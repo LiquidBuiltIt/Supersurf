@@ -23,19 +23,7 @@ const GO_RULE = /syscall\.Flock|Setsid|"unix"/g;
 const PLATFORM_ALLOWED = new Set(['daemon/src/profiles/chrome.ts', 'shared/keychain/index.ts']);
 
 /** Sites not yet behind a seam: rule -> file -> count. Each seam PR deletes its rows. Empty when done. */
-const BASELINE: Record<string, Record<string, number>> = {
-  platform: { 'shared/dev-source.ts': 1, 'shared/relay.ts': 3 },
-  kill: {
-    'daemon/src/cli-commands.ts': 2, 'daemon/src/handoff.ts': 3, 'daemon/src/ipc.ts': 1, 'daemon/src/main.ts': 4,
-    'daemon/src/profiles/chrome.ts': 1, 'daemon/src/profiles/registry.ts': 1, 'server/src/daemon-spawn.ts': 2,
-  },
-  net: {
-    'daemon/src/cli-commands.ts': 1, 'daemon/src/handoff.ts': 1, 'daemon/src/ipc.ts': 1,
-    'server/src/daemon-spawn.ts': 1, 'shared/daemon-ipc/client.ts': 1, 'shared/daemon-paths.ts': 1,
-  },
-  proc: { 'daemon/src/handoff.ts': 1, 'daemon/src/resume.ts': 2 },
-  go: { 'server/shim/ensure.go': 3, 'server/shim/relay.go': 2 },
-};
+const BASELINE: Record<string, Record<string, number>> = {};
 
 function tsFiles(): string[] {
   const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--',
@@ -71,7 +59,7 @@ describe('platform boundary', () => {
   it('every _unix.go file is kept out of Windows builds', () => {
     const shim = resolve(ROOT, 'server/shim');
     for (const name of readdirSync(shim).filter((n) => n.endsWith('_unix.go'))) {
-      expect(readFileSync(resolve(shim, name), 'utf8').startsWith('//go:build !windows\n'), name).toBe(true);
+      expect(/^\/\/go:build !windows\r?\n/.test(readFileSync(resolve(shim, name), 'utf8')), name).toBe(true);
     }
   });
 });

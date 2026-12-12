@@ -8,7 +8,8 @@
  * @exports DaemonClient
  */
 
-import net from 'net';
+import type net from 'net';
+import { connectEndpoint } from '../platform/endpoint';
 import crypto from 'crypto';
 import type { IExtensionTransport, DialogEvent } from './types';
 import { createLog } from '../logger/registry';
@@ -117,7 +118,7 @@ export class DaemonClient implements IExtensionTransport {
     return new Promise((resolve, reject) => {
       log('Connecting to daemon at', this.sockPath);
 
-      this.socket = net.createConnection(this.sockPath);
+      this.socket = connectEndpoint(this.sockPath);
 
       const connectTimeout = setTimeout(() => {
         this.cleanup();

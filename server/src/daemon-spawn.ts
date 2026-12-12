@@ -11,9 +11,8 @@
  */
 
 import fs from 'fs';
-import net from 'net';
 import { spawn } from 'child_process';
-import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive } from 'shared';
+import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess, connectEndpoint } from 'shared';
 
 export { isDaemonRunning };
 
@@ -51,7 +50,7 @@ export function getSockPath(): string {
 export function queryDaemonStatus(sock: string = getSockPath()): Promise<any | null> {
   return new Promise(resolve => {
     if (!fs.existsSync(sock)) return resolve(null);
-    const socket = net.createConnection(sock);
+    const socket = connectEndpoint(sock);
     let buf = '';
     const done = (v: any) => { clearTimeout(t); socket.destroy(); resolve(v); };
     const t = setTimeout(() => done(null), 3000);
@@ -81,14 +80,14 @@ export async function stopDaemon(): Promise<void> {
 
   if (pid !== null && isProcessAlive(pid)) {
     log(`Stopping daemon (pid=${pid})`);
-    try { process.kill(pid, 'SIGTERM'); } catch {}
+    try { stopProcess(pid); } catch {}
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline && isProcessAlive(pid)) {
       await new Promise(r => setTimeout(r, 100));
     }
     if (isProcessAlive(pid)) {
       log(`Daemon did not exit on SIGTERM, sending SIGKILL (pid=${pid})`);
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      try { stopProcess(pid, { force: true }); } catch {}
     }
   }
 

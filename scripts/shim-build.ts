@@ -9,13 +9,9 @@ import { spawnSync } from 'child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { findGo } from './find-go';
+import { TARGETS } from '../shared/platform/targets';
 
-export const SHIM_TARGETS = [
-  { goos: 'linux', goarch: 'amd64' },
-  { goos: 'linux', goarch: 'arm64' },
-  { goos: 'darwin', goarch: 'amd64' },
-  { goos: 'darwin', goarch: 'arm64' },
-];
+export const SHIM_TARGETS = TARGETS.map(({ goos, goarch }) => ({ goos, goarch }));
 
 // A stripped static Go binary of this shim is a few MB; the cap catches a build gone wrong, not growth.
 export const MIN_SHIM_BYTES = 1024;

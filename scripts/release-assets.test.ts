@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { TARGETS as PLATFORM_TARGETS } from '../shared/platform/targets';
 
 /**
  * BACKLOG #38. The binary reaches a user through three files that never import
@@ -20,6 +21,10 @@ const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
 const TARGETS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'];
 
 describe('release asset names are the same on all three sides', () => {
+  it('shared/platform/targets.ts names the same four assets as install.sh', () => {
+    expect(PLATFORM_TARGETS.map((t) => t.asset)).toEqual(TARGETS);
+  });
+
   it('cli/build.ts compiles exactly the four expected targets', () => {
     const build = read('cli/build.ts');
     for (const t of TARGETS) expect(build).toContain(`'bun-${t}'`);

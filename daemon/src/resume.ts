@@ -7,7 +7,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { supersurfDir } from 'shared';
+import { supersurfDir, canInspectProcesses, processArgv } from 'shared';
 
 export const snapshotPath = (): string => path.join(supersurfDir(), 'daemon', 'resume.json');
 
@@ -69,20 +69,14 @@ export function loadSnapshot(oldpid: number, now: number, maxAgeMs = 60_000): Lo
   return { ok: true, snap: s };
 }
 
-/** B2: resume needs `/proc` (the pid check below). Elsewhere the hand-off stays as today. */
+/** B2: resume needs process inspection (the pid check below). Elsewhere the hand-off stays as today. */
 export function procAvailable(): boolean {
-  try { fs.readFileSync('/proc/self/cmdline'); return true; } catch { return false; }
+  return canInspectProcesses();
 }
 
-/**
- * The pid is alive AND is the Chromium for this profile's user-data-dir (guards pid reuse).
- * shortcut: Linux /proc only, fails closed elsewhere; macOS needs `ps -o command= -p <pid>`.
- */
+/** The pid is alive AND is the Chromium for this profile's user-data-dir (guards pid reuse). Fails closed where argv cannot be read. */
 export function browserMatches(pid: number, profile: string): boolean {
-  try {
-    const argv = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-    return argv.includes(`--user-data-dir=${path.join(supersurfDir(), 'profiles', profile, 'chrome-data')}`);
-  } catch { return false; }
+  return processArgv(pid)?.includes(`--user-data-dir=${path.join(supersurfDir(), 'profiles', profile, 'chrome-data')}`) ?? false;
 }
 
 export interface ResumeDeps {

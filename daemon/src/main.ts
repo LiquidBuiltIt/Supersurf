@@ -33,6 +33,7 @@ import {
   checkAndTouchVersionState,
   UPGRADE_NOTICE_MESSAGE,
   isProcessAlive,
+  stopProcess,
 } from 'shared';
 import { ExtensionBridge } from './extension-bridge';
 import { SessionRegistry } from './session';
@@ -89,7 +90,7 @@ function testHandoffFault(): ((point: 'after-spawn' | 'after-pid-rename') => voi
   const v = process.env.SUPERSURF_TEST_HANDOFF_FAULT;
   if (v === 'crash-after-spawn') return (p) => { if (p === 'after-spawn') setTimeout(() => { throw new Error('test crash after spawn'); }, 500); };
   if (v === 'throw-after-pid-rename') return (p) => { if (p === 'after-pid-rename') throw new Error('test throw after the pid rename'); };
-  if (v === 'kill-after-pid-rename') return (p) => { if (p === 'after-pid-rename') process.kill(process.pid, 'SIGKILL'); };
+  if (v === 'kill-after-pid-rename') return (p) => { if (p === 'after-pid-rename') stopProcess(process.pid, { force: true }); };
   return undefined;
 }
 
@@ -104,12 +105,12 @@ async function main(): Promise<void> {
   }
 
   if (command === 'stop') {
-    stopDaemon();
+    await stopDaemon();
     return;
   }
 
   if (command === 'restart') {
-    stopDaemon();
+    await stopDaemon();
     // Fall through to start the daemon fresh
   }
 
@@ -337,7 +338,7 @@ async function main(): Promise<void> {
           continue;
         }
         try {
-          process.kill(pid, 'SIGTERM');
+          stopProcess(pid, { tree: true });
           logger.log(`[Daemon] Killed Chromium for profile "${p.name}" (pid ${pid})`);
           appendPidLog({ action: 'kill', profile: p.name, pid, ts: new Date().toISOString() });
           killed.push(pid);
@@ -507,7 +508,7 @@ async function main(): Promise<void> {
         load: () => loadSnapshot(takeover, Date.now()),
         alive: isProcessAlive,
         matches: browserMatches,
-        kill: (pid) => { try { process.kill(pid, 'SIGTERM'); } catch {} },
+        kill: (pid) => { try { stopProcess(pid, { tree: true }); } catch {} },
         pidLog: replayPidLog,
         appendPidLog,
         registry: profileRegistry,
@@ -515,7 +516,7 @@ async function main(): Promise<void> {
         log: (m) => logger.log(m),
         onSnapshot: fault === 'resume-kill-browser'
           ? (snap) => {
-            for (const b of snap.browsers) { try { process.kill(b.pid, 'SIGKILL'); } catch {} }
+            for (const b of snap.browsers) { try { stopProcess(b.pid, { force: true, tree: true }); } catch {} }
             // SIGKILL is async: wait (2 s max) until each browser is gone or a zombie, or the adopt check races it.
             const until = Date.now() + 2000;
             for (const b of snap.browsers) {
@@ -640,7 +641,7 @@ if (isDirectRun) {
         if (command === 'restart') {
           const r = await restartDaemon(parseArgs(process.argv).port);
           if (r !== 'start') process.exit(r);
-          stopDaemon();
+          await stopDaemon();
         }
         daemonize(process.argv);
       })();

@@ -8,7 +8,6 @@
 
 import fs from 'fs';
 import path from 'path';
-import net from 'net';
 import { spawn, spawnSync } from 'child_process';
 import {
   HARDCODED_DEFAULTS,
@@ -20,6 +19,8 @@ import {
   isProcessAlive,
   findShimBinary,
   probeShim,
+  stopProcess,
+  connectEndpoint,
 } from 'shared';
 
 export const SUPERSURF_DIR = supersurfDir();
@@ -89,7 +90,7 @@ export function queryDaemonStatus(verbose: boolean): Promise<any> {
       return;
     }
 
-    const socket = net.createConnection(SOCK_FILE);
+    const socket = connectEndpoint(SOCK_FILE);
     let buffer = '';
     const timeout = setTimeout(() => {
       socket.destroy();
@@ -237,7 +238,7 @@ export function observe(): void {
 // ─── Stop Command ───────────────────────────────────────────
 
 /** Stop the running daemon by sending SIGTERM to the PID in the PID file. */
-export function stopDaemon(): boolean {
+export async function stopDaemon(): Promise<boolean> {
   if (!fs.existsSync(PID_FILE)) {
     console.log('Daemon not running (no PID file)');
     return false;
@@ -258,7 +259,7 @@ export function stopDaemon(): boolean {
   }
 
   try {
-    process.kill(pid, 'SIGTERM');
+    stopProcess(pid);
   } catch (err: any) {
     console.error(`Failed to stop daemon (pid ${pid}): ${err.message}`);
     return false;
@@ -271,14 +272,12 @@ export function stopDaemon(): boolean {
       console.log(`Daemon stopped (pid ${pid})`);
       return true;
     }
-    // Busy-wait in small increments (sync — this is a CLI command, not the server)
-    const waitUntil = Date.now() + 100;
-    while (Date.now() < waitUntil) { /* spin */ }
+    await new Promise((r) => setTimeout(r, 100));
   }
 
   // Still alive after 5s — escalate to SIGKILL
   try {
-    process.kill(pid, 'SIGKILL');
+    stopProcess(pid, { force: true });
     console.log(`Daemon killed (pid ${pid}) — did not exit gracefully`);
   } catch {}
 
@@ -305,7 +304,7 @@ export function daemonPackageRoot(): string {
 /** Send `daemon_restart` and wait for the one reply line (`timeoutMs` covers the whole hand-off). */
 function requestHandoff(timeoutMs: number): Promise<any> {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection(SOCK_FILE);
+    const socket = connectEndpoint(SOCK_FILE);
     let buf = '';
     const t = setTimeout(() => { socket.destroy(); reject(new Error(`no reply from the daemon in ${Math.round(timeoutMs / 1000)} s`)); }, timeoutMs);
     socket.on('connect', () => socket.write(JSON.stringify({ type: 'daemon_restart' }) + '\n'));

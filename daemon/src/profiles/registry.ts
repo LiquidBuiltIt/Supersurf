@@ -10,6 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { FileLogger } from 'shared';
+import { stopProcess } from 'shared';
 import type { ProfileConfig } from './types';
 import type { SessionRegistry } from '../session';
 
@@ -152,7 +153,7 @@ export class ProfileRegistry {
         throw new Error(`Profile '${name}' has a user-opened browser running. Close the browser window first, then delete the profile.`);
       }
       try {
-        process.kill(pid, 'SIGTERM');
+        stopProcess(pid, { tree: true });
         debugLog(`Killed Chromium for profile "${name}" (pid ${pid})`);
       } catch {}
       this.clearRunningPid(name);
