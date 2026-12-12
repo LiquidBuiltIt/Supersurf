@@ -11,6 +11,11 @@ describe('root test chain', () => {
     expect(scripts.pretest).toContain('npm run build');
   });
 
+  it('has test.windows for the Windows CI leg, outside npm test', () => {
+    expect(scripts['test.windows']).toBe('npx tsx scripts/test-windows.ts');
+    expect(scripts.test).not.toContain('test.windows');
+  });
+
   it('runs smoke.restart right after smoke.parallel, at the end of npm test', () => {
     expect(scripts['smoke.restart']).toBe('npx tsx scripts/smoke-restart.ts');
     expect(scripts.test).toMatch(/npm run smoke\.parallel && npm run smoke\.restart$/);

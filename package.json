@@ -32,6 +32,7 @@
     "test.cli": "cd cli && npm run typecheck && npm test",
     "test.scripts": "vitest run",
     "test.shim": "npx tsx scripts/test-shim.ts",
+    "test.windows": "npx tsx scripts/test-windows.ts",
     "pretest": "npm run build",
     "test": "npm run test.shared && npm run test.engine && npm run test.daemon && npm run test.server && npm run test.cli && npm run test.extension && npm run test.scripts && npm run test.shim && npm run smoke.register && npm run smoke.hints && npm run smoke.parallel && npm run smoke.restart",
     "mcp": "claude mcp add supersurf -- node server/dist/cli.js",
