@@ -12,7 +12,7 @@
  */
 
 import fs from 'fs';
-import { isProcessAlive, isSocketLive } from 'shared';
+import { isProcessAlive, isSocketLive, endpointId, sameEndpoint, type EndpointId } from 'shared';
 
 const readPid = (pidFile: string): number | null => {
   const pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
@@ -50,12 +50,8 @@ export function acquirePidFile(pidFile: string): { acquired: true } | { acquired
 }
 
 /** Inode plus ctime: a recycled inode number alone does not prove it is the same socket. */
-export interface SockIdentity { ino: number; ctimeMs: number }
-
-export function sockIdentity(sockFile: string): SockIdentity {
-  const { ino, ctimeMs } = fs.lstatSync(sockFile);
-  return { ino, ctimeMs };
-}
+export type SockIdentity = EndpointId;
+export const sockIdentity = endpointId;
 
 /**
  * Remove the pidfile if it holds this pid and the socket if it still has the
@@ -64,10 +60,7 @@ export function sockIdentity(sockFile: string): SockIdentity {
 export function releaseFiles(pidFile: string, sockFile: string, bound: SockIdentity | null): void {
   try { if (readPid(pidFile) === process.pid) fs.unlinkSync(pidFile); } catch {}
   try {
-    if (bound !== null) {
-      const now = sockIdentity(sockFile);
-      if (now.ino === bound.ino && now.ctimeMs === bound.ctimeMs) fs.unlinkSync(sockFile);
-    }
+    if (bound !== null && sameEndpoint(sockIdentity(sockFile), bound)) fs.unlinkSync(sockFile);
   } catch {}
 }
 

@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import type net from 'net';
 import { spawn as nodeSpawn } from 'child_process';
-import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess, connectEndpoint } from 'shared';
+import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess, connectEndpoint, endpointNode } from 'shared';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -154,7 +154,6 @@ export function hasExited(pid: number): boolean {
   return isZombie(pid);
 }
 
-const inoOf = (p: string): number | null => { try { return fs.statSync(p).ino; } catch { return null; } };
 
 // ─── OLD daemon ──────────────────────────────────────────────
 
@@ -340,7 +339,7 @@ export type CommitResult =
 export interface WaitForCommitOptions {
   oldpid: number;
   /** Inode of the `.next` socket this process bound. */
-  ownIno: number | null;
+  ownNode: string | null;
   /** Resolves with the old daemon's `takeover_commit` message. */
   commitMsg: Promise<any>;
   log: (m: string) => void;
@@ -370,7 +369,7 @@ export function waitForCommit(w: WaitForCommitOptions): Promise<CommitResult> {
       // A late successor binds `.next` after the rollback unlinked it; the failed record is the only sign.
       // shortcut: reads the whole spawns.jsonl each poll, fine while it stays small.
       if (!pidIsMe && wasAbandoned(process.pid)) {
-        try { if (inoOf(NEXT) === w.ownIno) fs.unlinkSync(NEXT); } catch {}
+        try { if (endpointNode(NEXT) === w.ownNode) fs.unlinkSync(NEXT); } catch {}
         finish({ kind: 'leave', reason: 'the old daemon rolled back and gave up on this process' });
         return;
       }
@@ -378,7 +377,7 @@ export function waitForCommit(w: WaitForCommitOptions): Promise<CommitResult> {
         if (pidIsMe) {
           w.log('old daemon gone, daemon.pid is mine: treating as commit (N5)');
           try { if (fs.existsSync(NEXT)) fs.renameSync(NEXT, SOCK); } catch {}
-          if (inoOf(SOCK) !== w.ownIno) {
+          if (endpointNode(SOCK) !== w.ownNode) {
             // `.next` is gone and daemon.sock is not this process's listener: nothing can serve. Free the pidfile.
             try { fs.unlinkSync(pidPath()); } catch {}
             finish({ kind: 'leave', reason: 'daemon.sock could not be taken: .next is gone' });
@@ -387,9 +386,9 @@ export function waitForCommit(w: WaitForCommitOptions): Promise<CommitResult> {
           finish({ kind: 'commit', userOwned: [], viaPoll: true });
           return;
         }
-        try { if (inoOf(NEXT) === w.ownIno) fs.unlinkSync(NEXT); } catch {}
+        try { if (endpointNode(NEXT) === w.ownNode) fs.unlinkSync(NEXT); } catch {}
         finish({ kind: 'leave', reason: 'old daemon gone before commit' });
-      } else if (!pidIsMe && !fs.existsSync(NEXT) && inoOf(SOCK) !== w.ownIno) {
+      } else if (!pidIsMe && !fs.existsSync(NEXT) && endpointNode(SOCK) !== w.ownNode) {
         finish({ kind: 'leave', reason: '.next was unlinked by the old daemon: rolled back' });
       }
     }, w.pollMs ?? 50);

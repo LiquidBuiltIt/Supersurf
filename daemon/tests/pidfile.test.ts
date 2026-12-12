@@ -86,7 +86,7 @@ describe('pidfile lock (M4)', () => {
 
     it('keeps a socket whose inode is not the one this process bound', () => {
       fs.writeFileSync(sockFile, '');
-      releaseFiles(pidFile, sockFile, { ...sockIdentity(sockFile), ino: sockIdentity(sockFile).ino + 1 });
+      releaseFiles(pidFile, sockFile, { ...sockIdentity(sockFile), node: sockIdentity(sockFile).node + 'x' });
       expect(fs.existsSync(sockFile)).toBe(true);
     });
 
@@ -101,7 +101,7 @@ describe('pidfile lock (M4)', () => {
       const bound = sockIdentity(sockFile);
       await new Promise((r) => setTimeout(r, 20));
       fs.chmodSync(sockFile, 0o600); // bumps ctime, keeps the inode
-      expect(sockIdentity(sockFile).ino).toBe(bound.ino);
+      expect(sockIdentity(sockFile).node).toBe(bound.node);
       releaseFiles(pidFile, sockFile, bound);
       expect(fs.existsSync(sockFile)).toBe(true);
     });

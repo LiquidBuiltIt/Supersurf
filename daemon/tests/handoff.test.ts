@@ -5,7 +5,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { sockPath, pidPath, supersurfDir } from 'shared';
+import { sockPath, pidPath, supersurfDir, endpointNode } from 'shared';
 import {
   Handoff, type HandoffOptions, nextSockPath, readEntry, writeEntry, appendSpawn, isBanned,
   wasAbandoned, queryStatusAt, waitForCommit, waitOldExit, bindWithBackoff, hasExited, connectTo,
@@ -23,7 +23,7 @@ const dir = () => path.join(supersurfDir(), 'daemon');
 const spawnsOf = (): any[] => {
   try { return fs.readFileSync(path.join(dir(), 'spawns.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
 };
-const ino = (p: string): number | null => { try { return fs.statSync(p).ino; } catch { return null; } };
+const ino = (p: string): string | null => endpointNode(p);
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'ho-'));
@@ -481,57 +481,57 @@ describe('waitForCommit (successor side)', () => {
   const NEXT = () => nextSockPath();
   const race = <T>(p: Promise<T>, ms: number) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-  function setup(): { ownIno: number } {
+  function setup(): { ownNode: string } {
     fs.writeFileSync(NEXT(), 'mine');
-    return { ownIno: ino(NEXT())! };
+    return { ownNode: ino(NEXT())! };
   }
 
   it('commits on the takeover_commit message and carries the user-owned list', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.pid));
     const r = await waitForCommit({
-      oldpid: process.ppid, ownIno, log: () => {}, pollMs: 5,
+      oldpid: process.ppid, ownNode, log: () => {}, pollMs: 5,
       commitMsg: Promise.resolve({ type: 'takeover_commit', userOwned: [{ profile: 'a', pid: 9 }] }),
     });
     expect(r).toEqual({ kind: 'commit', userOwned: [{ profile: 'a', pid: 9 }], viaPoll: false });
   });
 
   it('keeps waiting while the old daemon lives and .next is still there', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.ppid));
-    expect(await race(waitForCommit({ oldpid: process.ppid, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) }), 150)).toBe('still waiting');
+    expect(await race(waitForCommit({ oldpid: process.ppid, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) }), 150)).toBe('still waiting');
   });
 
   it('old pid gone and daemon.pid names this process: commits by poll and renames .next over daemon.sock (N5)', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.pid));
-    const r = await waitForCommit({ oldpid: DEAD_PID, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: DEAD_PID, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r).toEqual({ kind: 'commit', userOwned: [], viaPoll: true });
     expect(fs.existsSync(NEXT())).toBe(false);
-    expect(ino(sockPath())).toBe(ownIno);
+    expect(ino(sockPath())).toBe(ownNode);
   });
 
   it('old pid gone, daemon.pid mine, but .next is gone and daemon.sock is not mine: leaves and removes its pidfile (S2b)', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.unlinkSync(NEXT());
     fs.writeFileSync(pidPath(), String(process.pid));
-    const r = await waitForCommit({ oldpid: DEAD_PID, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: DEAD_PID, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r.kind).toBe('leave');
     expect(fs.existsSync(pidPath())).toBe(false); // nothing serves: the next ensure starts clean
   });
 
   it('old pid gone, daemon.pid mine, .next gone but daemon.sock is mine: commits (the old daemon renamed, then died)', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.renameSync(NEXT(), sockPath());
     fs.writeFileSync(pidPath(), String(process.pid));
-    const r = await waitForCommit({ oldpid: DEAD_PID, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: DEAD_PID, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r).toEqual({ kind: 'commit', userOwned: [], viaPoll: true });
   });
 
   it('old pid gone and daemon.pid not this process: leaves and unlinks its own .next', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.ppid));
-    const r = await waitForCommit({ oldpid: DEAD_PID, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: DEAD_PID, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r.kind).toBe('leave');
     expect(fs.existsSync(NEXT())).toBe(false);
     expect(fs.readFileSync(pidPath(), 'utf8')).toBe(String(process.ppid));
@@ -540,25 +540,25 @@ describe('waitForCommit (successor side)', () => {
   it('old pid gone: does not unlink a .next that is another process', async () => {
     setup();
     fs.writeFileSync(pidPath(), String(process.ppid));
-    const r = await waitForCommit({ oldpid: DEAD_PID, ownIno: 1, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: DEAD_PID, ownNode: '1', log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r.kind).toBe('leave');
     expect(fs.existsSync(NEXT())).toBe(true);
   });
 
   it('old alive, .next gone, daemon.sock not mine, pidfile not mine: rolled back, leaves', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.ppid));
     fs.writeFileSync(sockPath(), 'old');
     fs.unlinkSync(NEXT());
-    const r = await waitForCommit({ oldpid: process.ppid, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: process.ppid, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r).toMatchObject({ kind: 'leave' });
   });
 
   it('leaves when spawns.jsonl records that the old daemon gave up on this pid (late successor)', async () => {
-    const { ownIno } = setup();
+    const { ownNode } = setup();
     fs.writeFileSync(pidPath(), String(process.ppid));
     appendSpawn({ pid: process.pid, entryVersion: '1.0.0', outcome: 'handoff_failed' });
-    const r = await waitForCommit({ oldpid: process.ppid, ownIno, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: process.ppid, ownNode, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r.kind).toBe('leave');
     expect(fs.existsSync(NEXT())).toBe(false);
   });
@@ -618,7 +618,7 @@ describe('a zombie old daemon counts as gone (S1)', () => {
   it('waitForCommit treats a zombie old pid with daemon.pid naming this process as a commit (N5)', async () => {
     const z = await zombie();
     fs.writeFileSync(pidPath(), String(process.pid));
-    const r = await waitForCommit({ oldpid: z, ownIno: null, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
+    const r = await waitForCommit({ oldpid: z, ownNode: null, log: () => {}, pollMs: 5, commitMsg: new Promise(() => {}) });
     expect(r).toMatchObject({ kind: 'commit', viaPoll: true });
   });
 });

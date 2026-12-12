@@ -34,6 +34,7 @@ import {
   UPGRADE_NOTICE_MESSAGE,
   isProcessAlive,
   stopProcess,
+  endpointNode,
 } from 'shared';
 import { ExtensionBridge } from './extension-bridge';
 import { SessionRegistry } from './session';
@@ -166,13 +167,13 @@ async function main(): Promise<void> {
     }
   }
 
-  // Restart hand-off state. Old daemon: `handoff`. Successor: `takeoverPhase`, `ownNextIno`.
+  // Restart hand-off state. Old daemon: `handoff`. Successor: `takeoverPhase`, `ownNextNode`.
   let handoff: Handoff | null = null;
   let takeoverPhase: 'ready' | 'committed' | null = takeover ? 'ready' : null;
   /** A successor is whole once the old daemon is gone and the extension pull is done. */
   let successorWhole = !takeover;
   let bindError: string | null = null;
-  let ownNextIno: number | null = null;
+  let ownNextNode: string | null = null;
   let commitSignal: (msg: any) => void = () => {};
 
   // A crash must not leave this daemon's files behind, and must not touch anyone else's.
@@ -180,7 +181,7 @@ async function main(): Promise<void> {
     if (handoff?.past) return; // the successor owns the files now
     handoff?.abortSync();
     if (takeover && takeoverPhase === 'ready') {
-      try { if (fs.statSync(nextSockPath()).ino === ownNextIno) fs.unlinkSync(nextSockPath()); } catch {}
+      try { if (endpointNode(nextSockPath()) === ownNextNode) fs.unlinkSync(nextSockPath()); } catch {}
       return;
     }
     cleanupFiles();
@@ -479,7 +480,7 @@ async function main(): Promise<void> {
     try {
       await ipc.start();
       boundSock = sockIdentity(NEXT);
-      ownNextIno = fs.statSync(NEXT).ino;
+      ownNextNode = endpointNode(NEXT);
       logger.log(`[Daemon] IPC listening on ${NEXT}; waiting for the commit from pid ${takeover}`);
     } catch (error: any) {
       console.error(`Failed to start IPC server on ${NEXT}: ${error.message}`);
@@ -487,7 +488,7 @@ async function main(): Promise<void> {
     }
 
     const commitMsg = new Promise<any>((resolve) => { commitSignal = resolve; });
-    const res = await waitForCommit({ oldpid: takeover, ownIno: ownNextIno, commitMsg, log: (m) => logger.log(`[Daemon] ${m}`) });
+    const res = await waitForCommit({ oldpid: takeover, ownNode: ownNextNode, commitMsg, log: (m) => logger.log(`[Daemon] ${m}`) });
     if (res.kind === 'leave') {
       logger.log(`[Daemon] Hand-off did not commit (${res.reason}); exiting without touching daemon.pid or daemon.sock`);
       process.exit(0);
