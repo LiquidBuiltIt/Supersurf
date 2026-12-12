@@ -23,12 +23,7 @@ const GO_RULE = /syscall\.Flock|Setsid|"unix"/g;
 const PLATFORM_ALLOWED = new Set(['daemon/src/profiles/chrome.ts', 'shared/keychain/index.ts']);
 
 /** Sites not yet behind a seam: rule -> file -> count. Each seam PR deletes its rows. Empty when done. */
-const BASELINE: Record<string, Record<string, number>> = {
-  net: {
-    'daemon/src/cli-commands.ts': 1, 'daemon/src/handoff.ts': 1, 'daemon/src/ipc.ts': 1,
-    'server/src/daemon-spawn.ts': 1, 'shared/daemon-ipc/client.ts': 1, 'shared/daemon-paths.ts': 1,
-  },
-};
+const BASELINE: Record<string, Record<string, number>> = {};
 
 function tsFiles(): string[] {
   const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--',

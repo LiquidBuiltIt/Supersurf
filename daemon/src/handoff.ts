@@ -14,9 +14,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import net from 'net';
+import type net from 'net';
 import { spawn as nodeSpawn } from 'child_process';
-import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess } from 'shared';
+import { supersurfDir, sockPath, pidPath, isProcessAlive, isZombie, stopProcess, connectEndpoint } from 'shared';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -124,7 +124,7 @@ export function wasAbandoned(pid: number): boolean {
 /** One `daemon_status` round trip on `sock`. Rejects on error or after `timeoutMs`. */
 export function queryStatusAt(sock: string, timeoutMs = 1000): Promise<any> {
   return new Promise((resolve, reject) => {
-    const s = net.createConnection(sock);
+    const s = connectEndpoint(sock);
     let buf = '';
     const t = setTimeout(() => { s.destroy(); reject(new Error('timeout')); }, timeoutMs);
     s.on('connect', () => s.write(JSON.stringify({ type: 'daemon_status' }) + '\n'));
@@ -142,7 +142,7 @@ export function queryStatusAt(sock: string, timeoutMs = 1000): Promise<any> {
 
 export function connectTo(sock: string): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
-    const s = net.createConnection(sock);
+    const s = connectEndpoint(sock);
     s.once('connect', () => resolve(s));
     s.on('error', reject); // stays on after connect: a later error must not be uncaught
   });

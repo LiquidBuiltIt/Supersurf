@@ -17,11 +17,10 @@
  * @module ipc
  */
 
-import fs from 'fs';
-import net from 'net';
+import type net from 'net';
 import crypto from 'crypto';
 import type { FileLogger } from 'shared';
-import { daemonCommand, stopProcess } from 'shared';
+import { daemonCommand, stopProcess, listenEndpoint } from 'shared';
 import type { ExtensionBridge } from './extension-bridge';
 import type { SessionRegistry } from './session';
 import type { SessionSink } from './types';
@@ -249,18 +248,19 @@ export class IPCServer implements SessionHost {
     this.configDrift = drifted;
   }
 
-  /** Start listening on the Unix socket. */
+  /** Start listening on the daemon endpoint. */
   async start(): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.server = net.createServer((socket) => this.handleConnection(socket));
+      const ep = listenEndpoint(this.socketPath, (socket) => this.handleConnection(socket));
+      this.server = ep.server;
 
       this.server.on('error', (error) => {
         debugLog('IPC server error:', error);
         reject(error);
       });
 
-      this.server.listen(this.socketPath, () => {
-        try { fs.chmodSync(this.socketPath, 0o600); } catch (err) { debugLog('IPC socket chmod failed:', err); }
+      void ep.listening.then((chmodError) => {
+        if (chmodError) debugLog('IPC socket chmod failed:', chmodError);
         debugLog(`IPC listening on ${this.socketPath}`);
         resolve();
       });

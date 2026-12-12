@@ -8,7 +8,6 @@
 
 import fs from 'fs';
 import path from 'path';
-import net from 'net';
 import { spawn, spawnSync } from 'child_process';
 import {
   HARDCODED_DEFAULTS,
@@ -21,6 +20,7 @@ import {
   findShimBinary,
   probeShim,
   stopProcess,
+  connectEndpoint,
 } from 'shared';
 
 export const SUPERSURF_DIR = supersurfDir();
@@ -90,7 +90,7 @@ export function queryDaemonStatus(verbose: boolean): Promise<any> {
       return;
     }
 
-    const socket = net.createConnection(SOCK_FILE);
+    const socket = connectEndpoint(SOCK_FILE);
     let buffer = '';
     const timeout = setTimeout(() => {
       socket.destroy();
@@ -304,7 +304,7 @@ export function daemonPackageRoot(): string {
 /** Send `daemon_restart` and wait for the one reply line (`timeoutMs` covers the whole hand-off). */
 function requestHandoff(timeoutMs: number): Promise<any> {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection(SOCK_FILE);
+    const socket = connectEndpoint(SOCK_FILE);
     let buf = '';
     const t = setTimeout(() => { socket.destroy(); reject(new Error(`no reply from the daemon in ${Math.round(timeoutMs / 1000)} s`)); }, timeoutMs);
     socket.on('connect', () => socket.write(JSON.stringify({ type: 'daemon_restart' }) + '\n'));

@@ -11,9 +11,8 @@
  */
 
 import fs from 'fs';
-import net from 'net';
 import { spawn } from 'child_process';
-import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess } from 'shared';
+import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess, connectEndpoint } from 'shared';
 
 export { isDaemonRunning };
 
@@ -51,7 +50,7 @@ export function getSockPath(): string {
 export function queryDaemonStatus(sock: string = getSockPath()): Promise<any | null> {
   return new Promise(resolve => {
     if (!fs.existsSync(sock)) return resolve(null);
-    const socket = net.createConnection(sock);
+    const socket = connectEndpoint(sock);
     let buf = '';
     const done = (v: any) => { clearTimeout(t); socket.destroy(); resolve(v); };
     const t = setTimeout(() => done(null), 3000);
