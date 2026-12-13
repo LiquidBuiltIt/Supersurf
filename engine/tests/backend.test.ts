@@ -422,6 +422,14 @@ describe('AgentSession', () => {
         expect(host.openLink).not.toHaveBeenCalled();
       });
 
+      it('refuses a throwaway that is not a boolean before opening a daemon link', async () => {
+        const result = await backend.callTool('connect', { username: 'test', throwaway: 'yes' }, { rawResult: true });
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('throwaway_not_boolean');
+        expect(backend.state).toBe('passive');
+        expect(host.openLink).not.toHaveBeenCalled();
+      });
+
       it('profiles.throwaway_default true makes a profile-less connect throwaway', async () => {
         mockDaemonClientInstance.sendCmd.mockImplementation(connectReply('tmp-0000ffff'));
         const result = await throwawayDefaultBackend.callTool('connect', { username: 'test' }, { rawResult: true });

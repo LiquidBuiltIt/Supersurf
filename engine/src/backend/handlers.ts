@@ -138,6 +138,11 @@ export async function onConnect(
     };
   }
 
+  if (args.throwaway !== undefined && typeof args.throwaway !== 'boolean') {
+    const msg = '`throwaway` must be true or false.';
+    if (options.rawResult) return { success: false, error: 'throwaway_not_boolean', message: msg };
+    return { content: [{ type: 'text', text: `### Invalid parameters\n\n${msg}` }], isError: true };
+  }
   if (args.profile && args.throwaway === true) {
     const msg = 'Pass `profile` or `throwaway`, not both.';
     if (options.rawResult) return { success: false, error: 'profile_and_throwaway', message: msg };
