@@ -137,7 +137,7 @@ func TestEnsureDevRemovesLeftoverEntry(t *testing.T) {
 	mkdirs(t, dir)
 	main := filepath.Join(r.home, "old-main.js")
 	os.WriteFile(main, []byte("// old\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "entry"), []byte(`{"node":"`+r.opts.NodePath+`","main":"`+main+`","version":"9.9.9"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "entry"), entryJSON(r.opts.NodePath, main, "9.9.9"), 0o600)
 	marker := filepath.Join(dir, "versions", "9.9.9", "marker")
 	mkdirs(t, filepath.Dir(marker))
 	os.WriteFile(marker, []byte("x"), 0o644)

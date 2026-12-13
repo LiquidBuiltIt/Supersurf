@@ -72,25 +72,13 @@ func collectHandshakeEnv() map[string]string {
 	return m
 }
 
-// spawnEnvKeep is what a shim-spawned daemon inherits. No SUPERSURF_* name is
-// in it: the daemon learns every setting from the handshake.
-var spawnEnvKeep = []string{
-	"HOME", "USER", "LOGNAME", "PATH", "LANG", "TMPDIR", "SHELL",
-	"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
-	"XDG_DATA_HOME", "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS",
-}
-
+// scrubbedEnv is what a shim-spawned daemon inherits. No SUPERSURF_* name is
+// kept: the daemon learns every setting from the handshake. keepEnv holds the
+// per-OS name list (env_unix.go, env_windows.go).
 func scrubbedEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
-		k := kv[:strings.IndexByte(kv+"=", '=')]
-		keep := strings.HasPrefix(k, "LC_")
-		for _, a := range spawnEnvKeep {
-			if k == a {
-				keep = true
-			}
-		}
-		if keep {
+		if keepEnv(kv[:strings.IndexByte(kv+"=", '=')]) {
 			out = append(out, kv)
 		}
 	}

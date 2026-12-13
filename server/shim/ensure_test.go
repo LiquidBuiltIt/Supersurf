@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -86,7 +87,7 @@ func newEnsureRig(t *testing.T, ver string) *ensureRig {
 	home := shortDir(t)
 	bin := shortDir(t)
 	r := &ensureRig{home: home, bin: bin}
-	t.Setenv("HOME", home) // the spawned daemon inherits HOME, as in real use
+	setHome(t, home) // the spawned daemon inherits HOME, as in real use
 	r.opts = EnsureOpts{
 		Home: home, Port: 5999, NodePath: fakeNode(t, bin),
 		BundledDir:   fakePackage(t, filepath.Join(bin, "pkg"), ver),
@@ -145,7 +146,20 @@ func TestEnsureScrubsEnvironment(t *testing.T) {
 			t.Fatalf("daemon env leaked %s*: %s", bad, names)
 		}
 	}
-	if !strings.Contains(names, "HOME") || !strings.Contains(names, "LC_ALL") {
+	has := func(n string) bool {
+		for _, l := range strings.Split(names, "\n") {
+			if strings.EqualFold(l, n) {
+				return true
+			}
+		}
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// HOMEDRIVE and HOMEPATH also contain "HOME", so match whole names.
+		if !has("SystemRoot") || !has("USERPROFILE") || has("LC_ALL") {
+			t.Fatalf("daemon env: want SystemRoot and USERPROFILE, no LC_ALL: %s", names)
+		}
+	} else if !has("HOME") || !has("LC_ALL") {
 		t.Fatalf("daemon env lost HOME/LC_*: %s", names)
 	}
 }
@@ -256,7 +270,7 @@ func TestEnsureHonoursBanAndInstallClearsIt(t *testing.T) {
 	r := newEnsureRig(t, "5.1.0")
 	dir := daemonDir(r.home)
 	os.MkdirAll(dir, 0o700)
-	os.WriteFile(filepath.Join(dir, "entry"), []byte(`{"node":"`+r.opts.NodePath+`","main":"`+filepath.Join(r.bin, "pkg", "dist", "main.js")+`","version":"5.0.0"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "entry"), entryJSON(r.opts.NodePath, filepath.Join(r.bin, "pkg", "dist", "main.js"), "5.0.0"), 0o600)
 	appendSpawn(dir, spawnRec{TS: time.Now().Add(-time.Hour).UnixMilli(), EntryVersion: "5.1.0", Outcome: "handoff_failed"})
 	os.MkdirAll(supersurfDir(r.home), 0o700)
 	d := startFakeDaemon(t, sockPath(r.home))

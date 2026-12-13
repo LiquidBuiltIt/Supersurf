@@ -288,7 +288,7 @@ func copyPkg(src, dst string) error {
 			if r, _ := filepath.Rel(src, filepath.Join(filepath.Dir(p), l)); r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 				return nil
 			}
-			return os.Symlink(l, t)
+			return linkOrCopy(l, t, p)
 		case !d.Type().IsRegular():
 			return nil
 		}
@@ -657,7 +657,7 @@ func spawnDaemon(o EnsureOpts, dir string, e *entry) error {
 		defer errFile.Close()
 	}
 	rec := spawnRec{TS: o.Now().UnixMilli(), EntryVersion: e.Version}
-	if err := cmd.Start(); err != nil {
+	if err := startDetached(cmd); err != nil {
 		rec.Outcome = "fail"
 		appendSpawn(dir, rec)
 		return fmt.Errorf("could not start %s: %v", e.Node, err)

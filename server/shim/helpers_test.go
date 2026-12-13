@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -26,6 +25,10 @@ func TestMain(m *testing.M) {
 		case "__shim__":
 			os.Exit(run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
+	}
+	if isFakeNode(os.Args[0]) { // Windows: fakeNode copies this binary, which cannot take a shell script's place
+		fakeDaemonMain(os.Args[1:])
+		return
 	}
 	os.Exit(m.Run())
 }
@@ -62,7 +65,7 @@ type fakeDaemon struct {
 
 func startFakeDaemon(t *testing.T, path string) *fakeDaemon {
 	t.Helper()
-	l, err := net.Listen("unix", path)
+	l, err := listenTestEndpoint(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +294,7 @@ func fakeDaemonMain(args []string) {
 	sock := filepath.Join(home, ".supersurf", "daemon.sock")
 	os.MkdirAll(filepath.Dir(sock), 0o755)
 	os.Remove(sock)
-	l, err := net.Listen("unix", sock)
+	l, err := listenTestEndpoint(sock)
 	if err != nil {
 		os.Exit(1)
 	}
@@ -319,21 +322,6 @@ func fakeDaemonMain(args []string) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// fakeNode writes a /bin/sh script that runs the fake daemon. The shim scrubs
-// the daemon's env, so the script carries the test binary path itself.
-func fakeNode(t *testing.T, dir string) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(dir, "node")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\nexec '"+exe+"' __fake_daemon__ \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 // fakePackage writes a package dir that Ensure can install.
 func fakePackage(t *testing.T, dir, version string) string {
 	t.Helper()
@@ -351,7 +339,9 @@ func killFakeDaemon(t *testing.T, home string) {
 		return
 	}
 	if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
-		syscall.Kill(pid, syscall.SIGTERM)
+		if p, err := os.FindProcess(pid); err == nil {
+			p.Kill()
+		}
 	}
 }
 
@@ -387,4 +377,27 @@ func (g *rig) WaitCause(sub string) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	g.t.Fatalf("cause never contained %q", sub)
+}
+
+// setHome points the shim and the daemon it spawns at home: Go's os.UserHomeDir reads USERPROFILE
+// on Windows and HOME elsewhere, and the fake daemon reads HOME.
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
+// homeEnv is the env of a test child that must find home and node.
+func homeEnv(home string) []string {
+	env := []string{"HOME=" + home, "USERPROFILE=" + home, "PATH=" + os.Getenv("PATH")}
+	if sr := os.Getenv("SystemRoot"); sr != "" {
+		env = append(env, "SystemRoot="+sr)
+	}
+	return env
+}
+
+// entryJSON is an `entry` file body; json.Marshal escapes Windows paths.
+func entryJSON(node, main, version string) []byte {
+	b, _ := json.Marshal(entry{Node: node, Main: main, Version: version})
+	return b
 }

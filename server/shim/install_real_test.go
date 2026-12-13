@@ -15,7 +15,7 @@ import (
 // It lives in Go (not a daemon Vitest file) because it tests `install` directly and so
 // needs no shim build; it skips without daemon/dist or node.
 func TestInstallRealDaemonLoadsItsDependencies(t *testing.T) {
-	src, err := filepath.Abs(filepath.Join("..", "daemon"))
+	src, err := filepath.Abs(filepath.Join("..", "..", "daemon"))
 	if err != nil || !fileExists(filepath.Join(src, "dist", "main.js")) {
 		t.Skip("daemon/dist is not built (npm run build)")
 	}
@@ -62,7 +62,7 @@ Promise.resolve(out.sharpWorks).then(ok => {
 `
 	cmd := exec.Command(node, "-e", js, main)
 	cmd.Dir = home
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	cmd.Env = homeEnv(home)
 	raw, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, raw)

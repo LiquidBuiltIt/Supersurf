@@ -11,3 +11,6 @@ import (
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
+
+// startDetached starts cmd; only the Windows body has a retry.
+func startDetached(cmd *exec.Cmd) error { return cmd.Start() }
