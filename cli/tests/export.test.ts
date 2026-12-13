@@ -17,7 +17,7 @@ function mkTmp(): string {
 
 describe('getSessionsDir', () => {
   it('resolves under <homedir>/.supersurf/logs/sessions', () => {
-    expect(getSessionsDir('/home/x')).toBe('/home/x/.supersurf/logs/sessions');
+    expect(getSessionsDir('/home/x')).toBe(path.join('/home/x', '.supersurf', 'logs', 'sessions'));
   });
 });
 
@@ -81,7 +81,7 @@ describe('runExportProgram', () => {
     expect(code).toBe(0);
     expect(zip).toHaveBeenCalledTimes(1);
     const [outPath, files] = zip.mock.calls[0];
-    expect(outPath).toBe('/work/here/supersurf-usage-logs-2026-07-23T14-05-09-000Z.zip');
+    expect(outPath).toBe(path.join('/work/here', 'supersurf-usage-logs-2026-07-23T14-05-09-000Z.zip'));
     expect(files).toEqual([
       path.join(dir, 'audit-b.ndjson'),
       path.join(dir, 'metrics-a.ndjson'),
@@ -102,7 +102,7 @@ describe('runExportProgram', () => {
     const code = await runExportProgram([], { sessionsDir: dir, zip, stderr });
 
     expect(code).toBe(1);
-    expect(stderr.mock.calls.join('')).toContain("'zip' CLI was not found");
+    expect(stderr.mock.calls.join('')).toMatch(/'(zip|tar\.exe)' CLI was not found/);
   });
 });
 
@@ -121,7 +121,7 @@ describe('zipFiles on the host OS', () => {
 
     const win = process.platform === 'win32';
     const listing = win
-      ? execFileSync('tar.exe', ['-tf', out], { encoding: 'utf8' })
+      ? execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-tf', out], { encoding: 'utf8' })
       : execFileSync('unzip', ['-l', out], { encoding: 'utf8' });
     expect(listing).toContain('metrics-a.ndjson');
     expect(listing).toContain('audit-b.ndjson');

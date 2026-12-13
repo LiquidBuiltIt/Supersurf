@@ -62,6 +62,7 @@ const RELAY_KEYS = ['SUPERSURF_DISABLE_LEGACY_SERVER', 'SUPERSURF_SERVER_BIN', '
 describe('ensureDaemon', () => {
   let tmpHome: string;
   let origHome: string | undefined;
+  let origProfile: string | undefined;
   const savedEnv: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -70,8 +71,10 @@ describe('ensureDaemon', () => {
     shimResult.status = 0;
     shimResult.error = undefined;
     origHome = process.env.HOME;
+    origProfile = process.env.USERPROFILE;
     tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-spawn-test-'));
     process.env.HOME = tmpHome;
+    process.env.USERPROFILE = tmpHome; // os.homedir() reads this on Windows
     vi.resetModules();
     spawned.length = 0;
     result.status = 0;
@@ -84,6 +87,8 @@ describe('ensureDaemon', () => {
     for (const k of RELAY_KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; }
     if (origHome === undefined) delete process.env.HOME;
     else process.env.HOME = origHome;
+    if (origProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = origProfile;
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
