@@ -44,7 +44,7 @@
 
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|
-| D1 | Do the Windows `supersurf-server.exe` binaries ship inside `supersurf-mcp` (five targets), as the four POSIX ones do since E7b? (Open on BACKLOG #107.) | **Decided 2026-12-12: yes**, as E7b already set (every install carries every target; each binary is about 3 MB, tarball 12.7 MB unpacked today). Per-platform packages are a separate backlog question. | Task 5 |
+| D1 | Do the Windows `supersurf-server.exe` binaries ship inside `supersurf-mcp` (five targets), as the four POSIX ones do since E7b? (Open on BACKLOG #107.) | **Decided 2026-12-12: no.** Each install gets only its own binary: one npm package per target (`supersurf-mcp-<linux\|darwin\|win32>-<x64\|arm64>`, `os`/`cpu` set), listed as `optionalDependencies` of `supersurf-mcp`, so npm installs only the match. Replaces the E7b bundle for all five targets; `findShimBinary` resolves the platform package. Names checked free on npm 2026-12-12. | Task 5 |
 | D2 | Does the epic ship a PowerShell installer (`install.ps1`), or only documented `npx` setup plus the `supersurf-windows-x64.exe` release asset? | **Decided 2026-12-12: no installer.** Users install through npm/`npx` as on every other OS; docs give that plus the release asset. | Task 12 |
 | D3 | Public platform wording in `ETHOS.md` (then README, `docs/llms.txt`, `docs/index.html`) at the epic merge. | **Decided 2026-12-12:** "macOS, Linux and Windows x64 (preview)". Drop "preview" after a release with no Windows-only bug reports. | Task 12 |
 
