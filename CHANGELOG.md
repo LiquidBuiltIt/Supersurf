@@ -45,6 +45,8 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 - feat: **`npx supersurf-daemon@latest observe` follows `daemon.log` with a Node follower instead of `tail -F`, and the extension tarball is unpacked from stdin.** `observe` prints the last 10 lines, then new lines, and restarts from the top after a rotation. A pull no longer passes a file path to `tar`, and an extension update that finds its directory in use by a running browser is deferred to the next start instead of failing. Renaming a profile whose directory is busy now says to close its browser first.
 
+- feat: **On Windows the daemon endpoint is TCP loopback plus a token.** `~/.supersurf/daemon.sock` becomes a small JSON file (`port`, a 256-bit `token`, the daemon `pid`); a client sends the token as its first line and the protocol after that is unchanged. Linux and macOS keep the Unix socket.
+
 ## 4.2.1 — 2026-12-11
 
 *Fixes for the daemon and the browser. A managed Chromium now finds your display when the daemon has none (Linux), the legacy server no longer starts the daemon through your login shell, and new tabs no longer fail when the last-focused window is a popup. Plus fuller logs: daemon.log records every shim session, and usage metrics say which server ran. 6 changes.*
