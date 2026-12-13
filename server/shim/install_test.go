@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -100,9 +99,7 @@ func TestInstallCopiesOnlyPackageFiles(t *testing.T) {
 	// inside dist: a nested dir, a fifo, an escaping symlink, a contained relative symlink
 	os.MkdirAll(filepath.Join(r.src, "dist", "engine"), 0o755)
 	os.WriteFile(filepath.Join(r.src, "dist", "engine", "index.js"), []byte("e"), 0o644)
-	if err := syscall.Mkfifo(filepath.Join(r.src, "dist", "pipe"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mkfifo(t, filepath.Join(r.src, "dist", "pipe"))
 	os.Symlink("../../outside", filepath.Join(r.src, "dist", "escape"))
 	os.Symlink("/etc/passwd", filepath.Join(r.src, "dist", "abs"))
 	os.Symlink("engine/index.js", filepath.Join(r.src, "dist", "inside"))
@@ -118,8 +115,12 @@ func TestInstallCopiesOnlyPackageFiles(t *testing.T) {
 			t.Errorf("%s must not be copied", f)
 		}
 	}
-	if l, err := os.Readlink(filepath.Join(tgt, "dist", "inside")); err != nil || l != "engine/index.js" {
-		t.Errorf("a relative symlink inside the package is kept: %q %v", l, err)
+	if installKeepsLinks {
+		if l, err := os.Readlink(filepath.Join(tgt, "dist", "inside")); err != nil || l != "engine/index.js" {
+			t.Errorf("a relative symlink inside the package is kept: %q %v", l, err)
+		}
+	} else if fi, err := os.Lstat(filepath.Join(tgt, "dist", "inside")); err != nil || !fi.Mode().IsRegular() {
+		t.Errorf("a relative symlink inside the package is copied as a file: %v %v", fi, err)
 	}
 	ents, _ := os.ReadDir(filepath.Join(r.home, ".supersurf", "daemon", "versions"))
 	if len(ents) != 1 {

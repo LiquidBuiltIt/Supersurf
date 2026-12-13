@@ -62,7 +62,7 @@ Promise.resolve(out.sharpWorks).then(ok => {
 `
 	cmd := exec.Command(node, "-e", js, main)
 	cmd.Dir = home
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	cmd.Env = homeEnv(home)
 	raw, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, raw)

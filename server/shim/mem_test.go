@@ -55,7 +55,7 @@ func TestBigLineMemory(t *testing.T) {
 
 	exe, _ := os.Executable()
 	cmd := exec.Command(exe, "__shim__")
-	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+	cmd.Env = homeEnv(home)
 	in, _ := cmd.StdinPipe()
 	outPipe, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {

@@ -86,7 +86,7 @@ func newEnsureRig(t *testing.T, ver string) *ensureRig {
 	home := shortDir(t)
 	bin := shortDir(t)
 	r := &ensureRig{home: home, bin: bin}
-	t.Setenv("HOME", home) // the spawned daemon inherits HOME, as in real use
+	setHome(t, home) // the spawned daemon inherits HOME, as in real use
 	r.opts = EnsureOpts{
 		Home: home, Port: 5999, NodePath: fakeNode(t, bin),
 		BundledDir:   fakePackage(t, filepath.Join(bin, "pkg"), ver),
@@ -256,7 +256,7 @@ func TestEnsureHonoursBanAndInstallClearsIt(t *testing.T) {
 	r := newEnsureRig(t, "5.1.0")
 	dir := daemonDir(r.home)
 	os.MkdirAll(dir, 0o700)
-	os.WriteFile(filepath.Join(dir, "entry"), []byte(`{"node":"`+r.opts.NodePath+`","main":"`+filepath.Join(r.bin, "pkg", "dist", "main.js")+`","version":"5.0.0"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "entry"), entryJSON(r.opts.NodePath, filepath.Join(r.bin, "pkg", "dist", "main.js"), "5.0.0"), 0o600)
 	appendSpawn(dir, spawnRec{TS: time.Now().Add(-time.Hour).UnixMilli(), EntryVersion: "5.1.0", Outcome: "handoff_failed"})
 	os.MkdirAll(supersurfDir(r.home), 0o700)
 	d := startFakeDaemon(t, sockPath(r.home))
