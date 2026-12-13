@@ -24,6 +24,8 @@ func dialEndpoint(path string, timeout time.Duration) (net.Conn, error) {
 	if err := json.Unmarshal(b, &ep); err != nil {
 		return nil, err
 	}
+	// The file's pid is not checked: a stale file fails fast, because a loopback connect to a
+	// closed port is refused in about 3 ms (F11).
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ep.Port))
 	var c net.Conn
 	if timeout == 0 {

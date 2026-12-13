@@ -134,7 +134,7 @@ func tryLock(f *os.File) (bool, error)                          // lock_windows.
 func detach(cmd *exec.Cmd)                                      // proc_windows.go: creation flags
 func dialEndpoint(path string, timeout time.Duration) (net.Conn, error) // endpoint_windows.go: TCP plus auth line
 func keepEnv(name string) bool                                  // env_unix.go / env_windows.go
-func linkOrCopy(target, link string) error                      // link_unix.go: os.Symlink; link_windows.go: copy
+func linkOrCopy(l, t, p string) error                          // link_unix.go: os.Symlink(l, t); link_windows.go: copy. p is the link's own path: the Windows copy needs it to resolve l.
 ```
 
 ## File Structure
@@ -485,7 +485,7 @@ func dialEndpoint(path string, timeout time.Duration) (net.Conn, error) {
 - `env_windows.go` keeps: `SystemRoot`, `SystemDrive`, `windir`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`, `TEMP`, `TMP`, `PATH`, `PATHEXT`, `ComSpec`, `USERNAME`, `USERDOMAIN`, `HOME`, `LANG`. It compares with `strings.EqualFold` and keeps the original case of the name.
 - `scrubbedEnv` in `env.go` calls `keepEnv`.
 
-`link_unix.go` / `link_windows.go`: `linkOrCopy(l, t)`. The Unix body calls `os.Symlink(l, t)`. The Windows body copies the link's resolved target file, because `os.Symlink` needs Developer Mode or admin (F10). `ensure.go:291` calls it.
+`link_unix.go` / `link_windows.go`: `linkOrCopy(l, t, p)` (`p` is the link's own path; the Windows body needs it to resolve the relative `l`). The Unix body calls `os.Symlink(l, t)`. The Windows body copies the link's resolved target file, because `os.Symlink` needs Developer Mode or admin (F10). `ensure.go:291` calls it.
 
 **Go test portability.**
 - `helpers_test.go:65,294`: replace `net.Listen("unix", sock)` with `listenTestEndpoint(t, sock)`. The `helpers_unix_test.go` body is the old call. The `helpers_windows_test.go` body listens on `127.0.0.1:0`, writes the endpoint JSON, and checks then strips the auth line before it hands the conn to the fake daemon.

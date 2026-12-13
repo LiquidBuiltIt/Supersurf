@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -13,6 +14,7 @@ func linkOrCopy(l, t, p string) error {
 	src := filepath.Join(filepath.Dir(p), l)
 	info, err := os.Stat(src)
 	if err != nil || !info.Mode().IsRegular() {
+		fmt.Fprintf(os.Stderr, "supersurf-server: skipped link %s (target is not a regular file)\n", p)
 		return nil
 	}
 	return copyFile(src, t, info)

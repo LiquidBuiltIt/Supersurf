@@ -146,7 +146,20 @@ func TestEnsureScrubsEnvironment(t *testing.T) {
 			t.Fatalf("daemon env leaked %s*: %s", bad, names)
 		}
 	}
-	if !strings.Contains(names, "HOME") || (runtime.GOOS != "windows" && !strings.Contains(names, "LC_ALL")) {
+	has := func(n string) bool {
+		for _, l := range strings.Split(names, "\n") {
+			if strings.EqualFold(l, n) {
+				return true
+			}
+		}
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		// HOMEDRIVE and HOMEPATH also contain "HOME", so match whole names.
+		if !has("SystemRoot") || !has("USERPROFILE") || has("LC_ALL") {
+			t.Fatalf("daemon env: want SystemRoot and USERPROFILE, no LC_ALL: %s", names)
+		}
+	} else if !has("HOME") || !has("LC_ALL") {
 		t.Fatalf("daemon env lost HOME/LC_*: %s", names)
 	}
 }
