@@ -4,7 +4,8 @@ import { join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { execFileSync } from 'child_process';
 import { cutUnreleased } from './changelog-cut';
-import { VERSION_TARGETS, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile, bumpMcpPins } from './bump-helpers';
+import { TARGETS, npmPackage } from '../shared/platform/targets';
+import { VERSION_TARGETS, PINNED_DEPENDENCIES, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile, bumpMcpPins } from './bump-helpers';
 
 describe('cutUnreleased', () => {
   it('moves Unreleased bullets into a new version section, leaving Unreleased empty', () => {
@@ -221,7 +222,7 @@ describe('bumpLockfile', () => {
     packages: {
       '': { name: 'supersurf', version: v, workspaces: ws },
       ...Object.fromEntries(ws.map((w) => [w, { version: v }])),
-      server: { version: v, dependencies: { 'supersurf-daemon': v, ws: '^8.0.0' } },
+      server: { version: v, dependencies: { 'supersurf-daemon': v, ws: '^8.0.0' }, optionalDependencies: Object.fromEntries(TARGETS.map((t) => [npmPackage(t), v])) },
       daemon: { version: v, dependencies: { ws: '^8.0.0' } },
       'node_modules/supersurf-daemon': { resolved: 'daemon', link: true },
       'node_modules/ws': { version: '8.18.0' },
@@ -235,6 +236,12 @@ describe('bumpLockfile', () => {
 
   it('round-trips byte for byte when the version does not change', () => {
     expect(bumpLockfile(text(lockAt('4.1.0')), '4.1.0')).toBe(text(lockAt('4.1.0')));
+  });
+
+  it('moves every per-platform optional pin with the version', () => {
+    expect(PINNED_DEPENDENCIES).toEqual(['supersurf-daemon', ...TARGETS.map(npmPackage)]);
+    const bumped = JSON.parse(bumpLockfile(text(lockAt('4.1.0')), '4.2.0'));
+    expect(Object.values(bumped.packages.server.optionalDependencies)).toEqual(TARGETS.map(() => '4.2.0'));
   });
 
   it('pins an empty-string daemon dependency too, since the key is present', () => {
@@ -314,7 +321,7 @@ describe('version.bump.ts source', () => {
 
   it('refreshes every pin in VERSION_TARGETS, and there is no shim package to bump', () => {
     const src = readFileSync(join(__dirname, 'version.bump.ts'), 'utf8');
-    expect(src).toContain('PINNED_DEPENDENCIES');
+    expect(src).toContain('bumpPins(');
     expect(VERSION_TARGETS).not.toContain('shim/package.json');
   });
 });

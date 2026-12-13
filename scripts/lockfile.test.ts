@@ -32,6 +32,7 @@ describe('package-lock.json', () => {
     }
     expect(lock.packages.server.dependencies['supersurf-daemon'])
       .toBe(read('server/package.json').dependencies['supersurf-daemon']);
+    expect(lock.packages.server.optionalDependencies).toEqual(read('server/package.json').optionalDependencies);
     expect(lock.packages.daemon.dependencies?.['supersurf-server']).toBeUndefined();
     expect(lock.packages.daemon.dependencies?.['supersurf-shim']).toBeUndefined();
   });

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { join, resolve } from 'path';
 import { tmpdir } from 'os';
-import { NPM_PACKAGES, npmPublishState, publishNpmPackage, prepareShimBinaries } from './publish-npm';
+import { TARGETS, npmPackage } from '../shared/platform/targets';
+import { NPM_PACKAGES, PLATFORM_PACKAGES, npmPublishState, publishNpmPackage, publishPlatformPackages, prepareShimBinaries } from './publish-npm';
 import type { GoRun } from './shim-build';
 
 describe('NPM_PACKAGES', () => {
@@ -11,6 +12,33 @@ describe('NPM_PACKAGES', () => {
       ['daemon', 'supersurf-daemon'],
       ['server', 'supersurf-mcp'],
     ]);
+  });
+});
+
+describe('PLATFORM_PACKAGES', () => {
+  it('is one package per target, named by npmPackage', () => {
+    expect(PLATFORM_PACKAGES).toEqual(TARGETS.map(npmPackage));
+  });
+});
+
+describe('publishPlatformPackages', () => {
+  const staged = TARGETS.map((t) => ({ name: npmPackage(t), dir: `/s/${npmPackage(t)}`, target: t }));
+  it('publishes each unpublished package from its staged dir', () => {
+    const calls: [string, string][] = [];
+    const out = publishPlatformPackages(staged, '4.3.0', (cmd, cwd) => calls.push([cmd, cwd]), () => 'unpublished');
+    expect(out).toEqual(staged.map((s) => [s.name, 'published']));
+    expect(calls).toEqual(staged.map((s) => ['npm publish', s.dir]));
+  });
+  it('skips the ones already on npm at that version, so a re-run resumes', () => {
+    const calls: string[] = [];
+    const out = publishPlatformPackages(staged, '4.3.0', (_c, cwd) => calls.push(cwd), (n) => (n === staged[1].name ? 'published' : 'unpublished'));
+    expect(out.map(([, o]) => o)).toEqual(['published', 'skipped', 'published', 'published']);
+    expect(calls).not.toContain(staged[1].dir);
+  });
+  it('lets a failed publish throw and stops there', () => {
+    const calls: string[] = [];
+    expect(() => publishPlatformPackages(staged, '4.3.0', (_c, cwd) => { calls.push(cwd); throw new Error('403'); }, () => 'unpublished')).toThrow('403');
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -102,6 +130,14 @@ describe('publish.ts wiring', () => {
   it('publishes through publishNpmPackage, not an inline package list', () => {
     expect(src).toContain('publishNpmPackage(root');
     expect(src).not.toContain("['daemon', 'server']");
+  });
+
+  it('stages the platform packages after the binaries are built, and publishes them in their own step', () => {
+    expect(at('stagePlatformPackages(')).toBeGreaterThan(at('prepareShimBinaries('));
+    expect(at('stagePlatformPackages(')).toBeLessThan(at('if (isDry)'));
+    expect(main).toContain("'publish-platforms'");
+    expect(main).toContain('publishPlatformPackages(');
+    expect(src).toContain('PLATFORM_PACKAGES');
   });
 
   it('pre-flight checks the registry for every package and no shim package or pin', () => {
