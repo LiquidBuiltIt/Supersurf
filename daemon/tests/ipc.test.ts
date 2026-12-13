@@ -1840,6 +1840,28 @@ describe('IPCServer', () => {
       c.destroy();
     });
 
+    it('daemon_stop gets daemon_stopping, the socket ends and the stop hook fires once', async () => {
+      const stop = vi.fn();
+      ipc.setStopHook(stop);
+      await ipc.start();
+      const c = await connectToSocket(sockPath);
+      const ended = new Promise<void>((r) => c.once('end', () => r()));
+      c.write('{"type":"daemon_stop"}\n');
+      const raw = await new Promise<string>((r) => c.once('data', (d) => r(String(d))));
+      expect(raw).toBe('{"type":"daemon_stopping"}\n');
+      await ended;
+      expect(stop).toHaveBeenCalledTimes(1);
+      c.destroy();
+    });
+
+    it('daemon_stop with no stop hook gets the usual session_reject', async () => {
+      await ipc.start();
+      const c = await connectToSocket(sockPath);
+      writeLine(c, { type: 'daemon_stop' });
+      expect((await readLine(c)).type).toBe('session_reject');
+      c.destroy();
+    });
+
     it('takeover_commit reaches takeoverCommit when the hook has one, and is not a status query', async () => {
       const takeoverCommit = vi.fn();
       ipc.setHandoffHook(hookWith({ takeoverCommit }));

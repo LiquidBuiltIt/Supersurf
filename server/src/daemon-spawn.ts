@@ -12,7 +12,7 @@
 
 import fs from 'fs';
 import { spawn } from 'child_process';
-import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess, connectEndpoint } from 'shared';
+import { createLog, supersurfDir, sockPath, pidPath, readDaemonPid, isProcessAlive, isDaemonRunning, isSocketLive, stopProcess, connectEndpoint, hasGracefulSignal, sendDaemonStop } from 'shared';
 
 export { isDaemonRunning };
 
@@ -80,7 +80,7 @@ export async function stopDaemon(): Promise<void> {
 
   if (pid !== null && isProcessAlive(pid)) {
     log(`Stopping daemon (pid=${pid})`);
-    try { stopProcess(pid); } catch {}
+    try { if (hasGracefulSignal() || !(await sendDaemonStop())) stopProcess(pid); } catch {}
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline && isProcessAlive(pid)) {
       await new Promise(r => setTimeout(r, 100));
@@ -190,6 +190,7 @@ export async function ensureDaemon(port: number = 5555, debug: boolean = false, 
 
   const child = spawn(command, args, {
     detached: true,
+    windowsHide: true,
     stdio: ['ignore', 'ignore', errFd ?? 'ignore'],
     env,
   });

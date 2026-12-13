@@ -137,6 +137,7 @@ export class IPCServer implements SessionHost {
   private configDrift: boolean = false;
   private shim: ShimHook | null = null;
   private handoff: HandoffHook | null = null;
+  private onStop: (() => void) | null = null;
   private restarting = false;
   /** E9 successor: pre-handshake `session_register` / `shim_register` wait while this is set. */
   private resumeGate: Promise<unknown> | null = null;
@@ -176,6 +177,11 @@ export class IPCServer implements SessionHost {
 
   setHandoffHook(h: HandoffHook): void {
     this.handoff = h;
+  }
+
+  /** Let a pre-handshake `daemon_stop` line run `fn` (the full shutdown; Windows has no SIGTERM that runs handlers). */
+  setStopHook(fn: () => void): void {
+    this.onStop = fn;
   }
 
   /** After the hand-off commit: every new pre-handshake line gets `restarting` and the socket ends. */
@@ -307,6 +313,13 @@ export class IPCServer implements SessionHost {
             // Restart hand-off request: one reply line, then the socket ends.
             if (msg?.type === 'daemon_restart' && this.handoff) {
               this.handoff.restart((m) => { this.send(sink, m); sink.end(); });
+              return;
+            }
+
+            if (msg?.type === 'daemon_stop' && this.onStop) {
+              this.send(sink, { type: 'daemon_stopping' });
+              sink.end();
+              this.onStop();
               return;
             }
 
