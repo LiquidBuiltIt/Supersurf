@@ -130,6 +130,9 @@ export function listenTcpEndpoint(file: string, onConnection: (socket: net.Socke
         resolve(null);
       } catch (err) {
         try { fs.unlinkSync(tmp); } catch { /* nothing to clean */ }
+        // No endpoint file means no client can reach this server: fail the start like a bind error, not like a chmod error.
+        server.close();
+        if (server.listenerCount('error')) server.emit('error', err);
         resolve(err as Error);
       }
     });

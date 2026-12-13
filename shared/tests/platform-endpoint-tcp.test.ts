@@ -23,6 +23,16 @@ const waitClose = (s: net.Socket) => new Promise<void>((r) => { s.on('error', ()
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('TCP endpoint', () => {
+  it('a failed endpoint-file write closes the server and emits the error', async () => {
+    file = path.join(dir, 'no-such-dir', 'daemon.sock');
+    const l = listenTcpEndpoint(file, () => {});
+    const emitted = new Promise<Error>((r) => l.server.on('error', r));
+    const err = await l.listening;
+    expect(err).toBeInstanceOf(Error);
+    expect(await emitted).toBe(err);
+    expect(l.server.listening).toBe(false);
+  });
+
   it('listen writes port, token and pid; a line written before connect reaches onConnection', async () => {
     const got: string[] = [];
     const { listening } = listen((s) => { s.on('data', (d) => { got.push(String(d)); s.end(); }); });
