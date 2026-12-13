@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { npxCommand } from 'shared';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -154,7 +155,7 @@ describe('runRun shells out instead of loading the runner', () => {
     fs.writeFileSync(playbookFile('post_tweet'), '// ok');
     const { runPlaybookProgram } = await import('../src/playbook-cli');
     await runPlaybookProgram(['node', 'supersurf', 'run', 'post_tweet', '--param', 'text=hi']);
-    expect(spawned[0].cmd).toBe('npx');
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
     expect(spawned[0].args).toContain(`supersurf-mcp@${VERSION}`);
     expect(spawned[0].args.join(' ')).toContain('playbook run post_tweet');
     expect(spawned[0].args.join(' ')).toContain('--param text=hi');

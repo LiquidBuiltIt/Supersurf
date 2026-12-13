@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { npxCommand } from 'shared';
 import { pickTarget, HELP_TEXT, dispatch } from '../src/dispatcher';
 import { VERSION } from '../src/version';
 
@@ -164,8 +165,8 @@ describe('dispatch — shells out for the mcp and daemon targets', () => {
   it('mcp target spawns the pinned supersurf-mcp package with inherited stdio, and exits with the child code', async () => {
     childExit.code = 5;
     await dispatch(['node', 'supersurf', 'mcp', '--debug']);
-    expect(spawned[0].cmd).toBe('npx');
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-mcp@${VERSION}`, '--debug']);
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-mcp@${VERSION}`, '--debug']);
     expect(spawned[0].opts).toMatchObject({ stdio: 'inherit' });
     expect(exitCode).toBe(5);
   });
@@ -173,8 +174,8 @@ describe('dispatch — shells out for the mcp and daemon targets', () => {
   it('daemon target spawns the pinned supersurf-daemon package with inherited stdio, and exits with the child code', async () => {
     childExit.code = 2;
     await dispatch(['node', 'supersurf', 'daemon', 'status']);
-    expect(spawned[0].cmd).toBe('npx');
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-daemon@${VERSION}`, 'status']);
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-daemon@${VERSION}`, 'status']);
     expect(spawned[0].opts).toMatchObject({ stdio: 'inherit' });
     expect(exitCode).toBe(2);
   });
@@ -184,13 +185,13 @@ describe('dispatch — shells out for the mcp and daemon targets', () => {
   // understand. This must stay pinned to the binary's own VERSION.
   it('never resolves either target to @latest', async () => {
     await dispatch(['node', 'supersurf', 'mcp']);
-    const mcpTarget = spawned[0].args[1];
+    const mcpTarget = spawned[0].args[1 + npxCommand().pre.length];
     expect(mcpTarget.endsWith(`@${VERSION}`)).toBe(true);
     expect(mcpTarget).not.toContain('@latest');
 
     spawned.length = 0;
     await dispatch(['node', 'supersurf', 'daemon']);
-    const daemonTarget = spawned[0].args[1];
+    const daemonTarget = spawned[0].args[1 + npxCommand().pre.length];
     expect(daemonTarget.endsWith(`@${VERSION}`)).toBe(true);
     expect(daemonTarget).not.toContain('@latest');
   });

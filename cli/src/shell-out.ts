@@ -13,7 +13,7 @@
  * @module shell-out
  */
 import { spawn } from 'node:child_process';
-import { devSource } from 'shared';
+import { devSource, npxCommand } from 'shared';
 import { VERSION } from './version';
 
 export type NpmTarget = 'supersurf-mcp' | 'supersurf-daemon';
@@ -39,12 +39,17 @@ export function npxTarget(pkg: NpmTarget): string {
  * The command that runs `pkg`: a dev clone's built entry under node when
  * SUPERSURF_DEV_ENVIRONMENT routes it, else the pinned npx package. The npm
  * bins are these same two entry files, so the args after it are identical.
+ * `npx` is injectable for tests; on Windows it is `node npx-cli.js`, never a shell.
+ * Throws when Node or npx is missing (only on the npx path).
  */
-export function packageCommand(pkg: NpmTarget): { cmd: string; args: string[]; label: string } {
+export function packageCommand(
+  pkg: NpmTarget,
+  npx: typeof npxCommand = npxCommand,
+): { cmd: string; args: string[]; label: string } {
   const dev = devSource(DEV_COMPONENT[pkg]);
-  return dev
-    ? { cmd: 'node', args: [dev], label: `node ${dev}` }
-    : { cmd: 'npx', args: ['--yes', npxTarget(pkg)], label: `npx ${npxTarget(pkg)}` };
+  if (dev) return { cmd: 'node', args: [dev], label: `node ${dev}` };
+  const { cmd, pre } = npx();
+  return { cmd, args: [...pre, '--yes', npxTarget(pkg)], label: `npx ${npxTarget(pkg)}` };
 }
 
 /**
@@ -62,9 +67,16 @@ export function packageCommand(pkg: NpmTarget): { cmd: string; args: string[]; l
  * by SIGINT is distinguishable from one that chose to exit 2. A spawn that never
  * produced a child resolves 1 after explaining why.
  */
-export function shellOut(pkg: NpmTarget, args: string[]): Promise<number> {
+export function shellOut(pkg: NpmTarget, args: string[], npx: typeof npxCommand = npxCommand): Promise<number> {
   return new Promise<number>((resolve) => {
-    const run = packageCommand(pkg);
+    let run: ReturnType<typeof packageCommand>;
+    try {
+      run = packageCommand(pkg, npx);
+    } catch (err: any) {
+      console.error(`[supersurf] ${err.message}`);
+      resolve(1);
+      return;
+    }
     const child = spawn(run.cmd, [...run.args, ...args], {
       stdio: 'inherit',
     });

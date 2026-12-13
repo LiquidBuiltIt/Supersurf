@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { zipFiles, zipTool } from 'shared';
 
 /** Absolute path to the per-session log directory under ~/.supersurf. */
 export function getSessionsDir(homedir: string = os.homedir()): string {
@@ -46,15 +46,6 @@ export interface ExportDeps {
   stderr?: (msg: string) => void;
 }
 
-/** Default archiver: shell to the OS-native `zip` CLI, junking directory paths. */
-function defaultZip(outPath: string, files: string[]): void {
-  // -j junks paths (store bare filenames), -q quiet. Errors surface as a thrown
-  // Error whose `.code` is 'ENOENT' when the `zip` binary is not on PATH.
-  execFileSync('zip', ['-j', '-q', outPath, ...files], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-}
-
 /**
  * `supersurf export` — bundle usage-metrics logs into a .zip in the caller's
  * cwd. Takes no flags; `argv` is accepted only for dispatcher-signature parity.
@@ -67,7 +58,7 @@ export async function runExportProgram(
   const sessionsDir = deps.sessionsDir ?? getSessionsDir();
   const cwd = deps.cwd ?? process.cwd();
   const now = deps.now ?? new Date();
-  const zip = deps.zip ?? defaultZip;
+  const zip = deps.zip ?? zipFiles;
   const out = deps.stdout ?? ((m: string) => process.stdout.write(m));
   const err = deps.stderr ?? ((m: string) => process.stderr.write(m));
 
@@ -86,10 +77,8 @@ export async function runExportProgram(
     zip(outPath, files);
   } catch (e: any) {
     if (e && e.code === 'ENOENT') {
-      err(
-        `[export] The 'zip' CLI was not found on PATH. Install it ` +
-          `(e.g. 'sudo apt install zip' or 'brew install zip') and retry.\n`,
-      );
+      const tool = zipTool();
+      err(`[export] The '${tool.name}' CLI was not found on PATH. ${tool.hint} Then retry.\n`);
     } else {
       err(`[export] Failed to create archive: ${e?.message ?? String(e)}\n`);
     }

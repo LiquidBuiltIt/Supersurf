@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { npxTarget, npmTag, shellOut } from '../src/shell-out';
+import { npxCommand } from 'shared';
+import { npxTarget, npmTag, shellOut, packageCommand } from '../src/shell-out';
 import { VERSION } from '../src/version';
 
 describe('npxTarget', () => {
@@ -70,9 +71,10 @@ describe('shellOut', () => {
 
   it('spawns npx with inherited stdio and the pinned target, never @latest', async () => {
     await shellOut('supersurf-mcp', ['run']);
-    expect(spawned[0].cmd).toBe('npx');
+    const npx = npxCommand();
+    expect(spawned[0].cmd).toBe(npx.cmd);
     expect(spawned[0].opts).toMatchObject({ stdio: 'inherit' });
-    const target = spawned[0].args[1];
+    const target = spawned[0].args[npx.pre.length + 1];
     expect(target).toBe(`supersurf-mcp@${VERSION}`);
     expect(target.endsWith(`@${VERSION}`)).toBe(true);
     expect(target).not.toContain('@latest');
@@ -80,7 +82,33 @@ describe('shellOut', () => {
 
   it('forwards the extra args after the pinned target', async () => {
     await shellOut('supersurf-daemon', ['start', '--port', '5555']);
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-daemon@${VERSION}`, 'start', '--port', '5555']);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-daemon@${VERSION}`, 'start', '--port', '5555']);
+  });
+});
+
+describe('npx through node (Windows shape, injected)', () => {
+  const fake = () => ({ cmd: 'C:\\node\\node.exe', pre: ['C:\\node\\node_modules\\npm\\bin\\npx-cli.js'] });
+
+  beforeEach(() => { spawned.length = 0; childExit.code = 0; childExit.signal = null; });
+
+  it('spawns node <npx-cli.js> --yes <pkg>@<v> <args> with no shell option', async () => {
+    await shellOut('supersurf-mcp', ['--debug'], fake);
+    expect(spawned[0].cmd).toBe('C:\\node\\node.exe');
+    expect(spawned[0].args).toEqual(['C:\\node\\node_modules\\npm\\bin\\npx-cli.js', '--yes', `supersurf-mcp@${VERSION}`, '--debug']);
+    expect(spawned[0].opts).not.toHaveProperty('shell');
+  });
+
+  it('reports a missing Node/npx and resolves 1 without spawning', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const code = await shellOut('supersurf-mcp', [], () => { throw new Error('Node.js and npx must be on PATH (x).'); });
+    expect(code).toBe(1);
+    expect(spawned).toHaveLength(0);
+    expect(err.mock.calls.join('')).toContain('Node.js and npx must be on PATH');
+    err.mockRestore();
+  });
+
+  it('packageCommand labels the run as npx <pkg>@<v>', () => {
+    expect(packageCommand('supersurf-daemon', fake).label).toBe(`npx supersurf-daemon@${VERSION}`);
   });
 });
 
@@ -120,8 +148,9 @@ describe('shellOut under SUPERSURF_DEV_ENVIRONMENT', () => {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'nope' }));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     await shellOut('supersurf-mcp', []);
-    expect(spawned[0].cmd).toBe('npx');
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-mcp@${VERSION}`]);
+    const npx = npxCommand();
+    expect(spawned[0].cmd).toBe(npx.cmd);
+    expect(spawned[0].args).toEqual([...npx.pre, '--yes', `supersurf-mcp@${VERSION}`]);
     err.mockRestore();
   });
 });

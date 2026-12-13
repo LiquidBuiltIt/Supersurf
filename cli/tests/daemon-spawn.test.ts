@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { npxCommand } from 'shared';
 import { VERSION } from '../src/version';
 
 /**
@@ -61,6 +62,7 @@ const RELAY_KEYS = ['SUPERSURF_DISABLE_LEGACY_SERVER', 'SUPERSURF_SERVER_BIN', '
 describe('ensureDaemon', () => {
   let tmpHome: string;
   let origHome: string | undefined;
+  let origProfile: string | undefined;
   const savedEnv: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -69,8 +71,10 @@ describe('ensureDaemon', () => {
     shimResult.status = 0;
     shimResult.error = undefined;
     origHome = process.env.HOME;
+    origProfile = process.env.USERPROFILE;
     tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-spawn-test-'));
     process.env.HOME = tmpHome;
+    process.env.USERPROFILE = tmpHome; // os.homedir() reads this on Windows
     vi.resetModules();
     spawned.length = 0;
     result.status = 0;
@@ -83,13 +87,15 @@ describe('ensureDaemon', () => {
     for (const k of RELAY_KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; }
     if (origHome === undefined) delete process.env.HOME;
     else process.env.HOME = origHome;
+    if (origProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = origProfile;
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
   it('does not throw on a clean exit, and pins the spawned target to VERSION, never @latest', async () => {
     const { ensureDaemon } = await import('../src/daemon-spawn');
     await expect(ensureDaemon(5555)).resolves.toBeUndefined();
-    expect(spawned[0].cmd).toBe('npx');
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
     expect(spawned[0].args).toContain(`supersurf-daemon@${VERSION}`);
     expect(spawned[0].args.join(' ')).not.toContain('@latest');
   });
@@ -196,7 +202,7 @@ describe('ensureDaemon', () => {
   });
 
   describe('server.legacy', () => {
-    const legacy = () => spawned.filter((c) => c.cmd === 'npx' || c.cmd === 'node');
+    const legacy = () => spawned.filter((c) => c.cmd === npxCommand().cmd || c.cmd === 'node');
     const ensures = () => spawned.filter((c) => c.cmd === shimBin && c.args[0] === 'ensure');
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {

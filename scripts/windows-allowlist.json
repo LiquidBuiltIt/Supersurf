@@ -142,6 +142,7 @@
     "tests/build.test.ts",
     "tests/creds.test.ts",
     "tests/dispatcher.test.ts",
+    "tests/export.test.ts",
     "tests/param-flags-parity.test.ts",
     "tests/playbook-cli.test.ts",
     "tests/profiles-cli.test.ts",

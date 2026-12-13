@@ -4,6 +4,8 @@
  * @module platform/process
  */
 import fs from 'fs';
+import path from 'path';
+import { execFileSync } from 'child_process';
 
 export interface StopOptions {
   /** Kill at once (SIGKILL). Default: ask the process to exit (SIGTERM). */
@@ -33,4 +35,22 @@ export function processArgv(pid: number): string[] | null {
 /** True when `isZombie` and `processArgv` can see other processes (Linux /proc). */
 export function canInspectProcesses(): boolean {
   try { fs.readFileSync('/proc/self/cmdline'); return true; } catch { return false; }
+}
+
+/**
+ * How to run `npx` without a shell: spawn `cmd` with `[...pre, ...args]`.
+ * POSIX: `npx` itself. Windows: `npx` is `npx.cmd`, which Node refuses to spawn without
+ * `shell: true` (and a shell would parse user args), so run `npx-cli.js` under `node.exe`.
+ * Throws when Node or npx is missing.
+ */
+export function npxCommand(): { cmd: string; pre: string[] } {
+  if (process.platform !== 'win32') return { cmd: 'npx', pre: [] };
+  const missing = (why: string) => new Error(`Node.js and npx must be on PATH (${why}).`);
+  let node: string;
+  try {
+    node = execFileSync('where', ['node'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0].trim();
+  } catch { throw missing('`where node` found nothing'); }
+  const cli = path.join(path.dirname(node), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  if (!node || !fs.existsSync(node) || !fs.existsSync(cli)) throw missing(`${cli} not found`);
+  return { cmd: node, pre: [cli] };
 }

@@ -66,9 +66,9 @@ export {
 
 export { validPort, shimTarget, findShimBinary, probeShim, shimArgs, execReplace, readRelaySwitch } from './relay';
 export type { ExecDeps } from './relay';
-export { stopProcess, isZombie, processArgv, canInspectProcesses } from './platform/process';
+export { stopProcess, isZombie, processArgv, canInspectProcesses, npxCommand } from './platform/process';
 export type { StopOptions } from './platform/process';
 export { connectEndpoint, listenEndpoint, isEndpointLive, endpointId, sameEndpoint, endpointNode, readEndpointFile, connectTcpEndpoint, listenTcpEndpoint, isTcpEndpointLive } from './platform/endpoint';
 export type { EndpointId, EndpointFile } from './platform/endpoint';
 export { replaceFile, replaceFileWith } from './platform/fs';
-export { extractTarGz } from './platform/archive';
+export { extractTarGz, zipFiles, zipTool } from './platform/archive';
