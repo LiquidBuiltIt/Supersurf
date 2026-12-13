@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -238,6 +238,17 @@ describe('ProfileRegistry', () => {
       expect(() => registry.rename('running', 'renamed', sessions)).toThrow(/is running \(PID \d+\)/);
       expect(registry.exists('running')).toBe(true);
       expect(registry.exists('renamed')).toBe(false);
+    });
+
+    it('tells the user to close the browser when the profile dir is busy', () => {
+      registry.create('busy');
+      const spy = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      });
+      try {
+        expect(() => registry.rename('busy', 'renamed', sessions)).toThrow('Close the browser for profile "busy" before renaming it.');
+      } finally { spy.mockRestore(); }
+      expect(registry.exists('busy')).toBe(true);
     });
 
     it('succeeds once the running pid is stale (self-heals)', () => {
