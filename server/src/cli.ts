@@ -66,6 +66,7 @@ function runAsWrapper(): void {
 
     const child = spawn(process.execPath, [__filename, ...args], {
       stdio: ['pipe', 'pipe', 'inherit'],
+      windowsHide: true,
     });
 
     inputBuffer.pipe(child.stdin!);
