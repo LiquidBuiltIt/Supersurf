@@ -18,9 +18,15 @@ import {
 import type { PidLogEntry } from '../../src/profiles/types';
 
 const spawnMock = vi.fn((..._args: unknown[]) => ({ pid: 12345, unref: vi.fn(), on: vi.fn() }));
+// null = real execSync; a test sets a fake to script the PATH lookup.
+let execSyncFake: ((cmd: string, opts: unknown) => string) | null = null;
 vi.mock('child_process', async () => {
   const actual = await vi.importActual<typeof import('child_process')>('child_process');
-  return { ...actual, spawn: (...args: unknown[]) => spawnMock(...args as Parameters<typeof spawnMock>) };
+  return {
+    ...actual,
+    spawn: (...args: unknown[]) => spawnMock(...args as Parameters<typeof spawnMock>),
+    execSync: (cmd: string, opts: unknown) => (execSyncFake ? execSyncFake(cmd, opts) : (actual.execSync as any)(cmd, opts)),
+  };
 });
 
 describe('Chrome PID log', () => {
@@ -449,7 +455,60 @@ describe('CHROMIUM_LOOKUP', () => {
     expect(CHROMIUM_LOOKUP.linux!.names).toEqual(['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']);
   });
 
-  it('has no Windows row yet', () => {
-    expect(CHROMIUM_LOOKUP.win32).toBeUndefined();
+  it('win32 row: Chromium then Chrome paths, then `where`; no Edge', () => {
+    const row = CHROMIUM_LOOKUP.win32!;
+    expect(row.paths({ LOCALAPPDATA: 'L', PROGRAMFILES: 'P', 'PROGRAMFILES(X86)': 'X' })).toEqual([
+      path.join('L', 'Chromium', 'Application', 'chrome.exe'),
+      path.join('P', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join('X', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join('L', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ]);
+    expect(row.paths({})).toEqual([]);
+    expect(row.lookupCmd).toBe('where');
+    expect(row.names).toEqual(['chromium', 'chrome']);
+    expect(JSON.stringify([row.paths({ LOCALAPPDATA: 'L' }), row.names])).not.toMatch(/msedge/i);
+  });
+});
+
+describe('PATH lookup output', () => {
+  const realPlatform = process.platform;
+  afterEach(() => {
+    execSyncFake = null;
+    Object.defineProperty(process, 'platform', { value: realPlatform });
+    vi.restoreAllMocks();
+  });
+
+  it('uses only the first line of `where` output and hides the console window', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+    const calls: Array<[string, any]> = [];
+    execSyncFake = (cmd, opts) => {
+      calls.push([cmd, opts]);
+      return 'C:\\first\\chrome.exe\r\nC:\\second\\chrome.exe\r\n';
+    };
+    expect(findChromiumBinary()).toBe('C:\\first\\chrome.exe');
+    expect(calls[0][0]).toBe('where chromium');
+    expect(calls[0][1].windowsHide).toBe(true);
+    // the second line must not be a candidate: with the first dropped as Snap, nothing is left
+    vi.spyOn(fs, 'realpathSync').mockImplementation((p) => (String(p).includes('first') ? '/snap/x' : String(p)) as any);
+    expect(findChromiumBinary()).toBeNull();
+  });
+});
+
+describe.skipIf(process.platform !== 'win32')('findChromiumBinary on Windows', () => {
+  it('finds Chromium under LOCALAPPDATA', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-chromium-'));
+    const exe = path.join(dir, 'Chromium', 'Application', 'chrome.exe');
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.writeFileSync(exe, '');
+    const prev = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = dir;
+    try {
+      expect(findChromiumBinary()).toBe(exe);
+    } finally {
+      if (prev === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
