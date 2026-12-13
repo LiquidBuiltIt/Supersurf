@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { zipFiles } from 'shared';
+import { tarZipArgs } from '../../shared/platform/archive';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -126,5 +127,23 @@ describe('zipFiles on the host OS', () => {
     expect(listing).toContain('metrics-a.ndjson');
     expect(listing).toContain('audit-b.ndjson');
     expect(listing).not.toContain('sub');
+  });
+});
+
+describe('tarZipArgs', () => {
+  it('passes -C once per directory, so thousands of files keep the argv short', () => {
+    const dir = path.join(os.tmpdir(), 'sessions');
+    const files = Array.from({ length: 2000 }, (_, i) => path.join(dir, `metrics-${i}.ndjson`));
+    const args = tarZipArgs('out.zip', files);
+    expect(args.filter((a) => a === '-C')).toHaveLength(1);
+    expect(args.slice(-2000)).toEqual(files.map((f) => path.basename(f)));
+    expect(args.join(' ').length).toBeLessThan(2000 * 25 + 200);
+  });
+
+  it('switches directory when the files come from two', () => {
+    const a = path.join(os.tmpdir(), 'a');
+    const b = path.join(os.tmpdir(), 'b');
+    expect(tarZipArgs('o.zip', [path.join(a, '1'), path.join(a, '2'), path.join(b, '3')]).slice(4))
+      .toEqual(['-C', a, '1', '2', '-C', b, '3']);
   });
 });

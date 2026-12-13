@@ -22,6 +22,22 @@ export function zipTool(): { name: string; hint: string } {
 }
 
 /**
+ * bsdtar picks the zip format from the extension (-a); `-C dir` junks the paths.
+ * `-C` is emitted only when the directory changes, so the command line stays short
+ * for a flat directory of thousands of logs (Windows caps it at 32,767 characters).
+ */
+export function tarZipArgs(outPath: string, files: string[]): string[] {
+  const args = ['-a', '-c', '-f', outPath];
+  let dir = '';
+  for (const f of files) {
+    const d = path.dirname(f);
+    if (d !== dir) { args.push('-C', d); dir = d; }
+    args.push(path.basename(f));
+  }
+  return args;
+}
+
+/**
  * Write a zip of `files` to `outPath`, entries named by basename (no directories).
  * Throws an Error with `.code` 'ENOENT' when the CLI is missing.
  */
@@ -30,9 +46,6 @@ export function zipFiles(outPath: string, files: string[]): void {
     execFileSync('zip', ['-j', '-q', outPath, ...files], { stdio: ['ignore', 'ignore', 'pipe'] });
     return;
   }
-  // bsdtar picks the zip format from the extension (-a); -C per file junks the paths.
   const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-  const args = ['-a', '-c', '-f', outPath];
-  for (const f of files) args.push('-C', path.dirname(f), path.basename(f));
-  execFileSync(tar, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  execFileSync(tar, tarZipArgs(outPath, files), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 }
