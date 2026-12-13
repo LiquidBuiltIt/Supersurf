@@ -1,7 +1,7 @@
 /**
  * `npm run build.shim.all`: build the four release binaries of the Go shim into
- * `server/bin/<goos>-<goarch>/supersurf-server` (shipped inside the `supersurf-mcp` npm package).
- * `--check` only verifies what is already there (used by `prepublishOnly` and publish).
+ * `server/bin/<goos>-<goarch>/supersurf-server` (`platform-packages.ts` stages each into its own `supersurf-mcp-<platform>-<arch>` npm package).
+ * `--check` only verifies what is already there (used by publish).
  * `npm run build` never runs this; the dev-only `build.shim` stays host-only.
  */
 import path from 'path';

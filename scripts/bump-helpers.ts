@@ -4,6 +4,7 @@
  */
 
 import { execFileSync } from 'child_process';
+import { TARGETS, npmPackage } from '../shared/platform/targets';
 
 export const VERSION_TARGETS = [
   'package.json',
@@ -18,7 +19,12 @@ export const VERSION_TARGETS = [
 ];
 
 /** Workspace dependencies pinned to the release version (exact, never a range). */
-export const PINNED_DEPENDENCIES = ['supersurf-daemon'];
+export const PINNED_DEPENDENCIES = ['supersurf-daemon', ...TARGETS.map(npmPackage)];
+
+/** Set every pinned name that is present (by key, not truthiness) in `dependencies` or `optionalDependencies` to `next`. */
+export function bumpPins(m: { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }, next: string): void {
+  for (const dep of PINNED_DEPENDENCIES) for (const sec of [m.dependencies, m.optionalDependencies]) if (sec?.[dep] !== undefined) sec[dep] = next;
+}
 
 export const EXTENSION_CHANGELOG_JSON = 'extension/dist/pages/changelog.json';
 
@@ -52,7 +58,7 @@ export function bumpLockfile(lockText: string, next: string): string {
     const entry = lock.packages[dir];
     if (!entry) throw new Error(`package-lock.json has no entry for workspace "${dir}" — run npm install to refresh it.`);
     entry.version = next;
-    for (const dep of PINNED_DEPENDENCIES) if (entry.dependencies?.[dep] !== undefined) entry.dependencies[dep] = next;
+    bumpPins(entry, next);
   }
   return JSON.stringify(lock, null, 2) + '\n';
 }

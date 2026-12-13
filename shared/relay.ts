@@ -10,19 +10,31 @@ import path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { ConfigService, loadJsonConfig, loadEnvConfig } from './config/index';
 import type { PartialConfig } from './config/index';
-import { shimTarget } from './platform/targets';
+import { shimTarget, hostTarget, npmPackage } from './platform/targets';
 
 export { shimTarget };
 
+/** `<dir of supersurf-mcp-<platform>-<arch>>/bin/supersurf-server`, found by Node lookup from `root`; null when that optional package is not installed. */
+function platformPackageBin(root: string): string | null {
+  const host = hostTarget();
+  if (!host) return null;
+  try {
+    return path.join(path.dirname(require.resolve(`${npmPackage(host)}/package.json`, { paths: [root] })), 'bin', 'supersurf-server');
+  } catch { return null; }
+}
+
 /**
- * First executable file of: `SUPERSURF_SERVER_BIN` (absolute, this process's env); `<root>/bin/<goos>-<goarch>/supersurf-server`
- * where `root` is the supersurf-mcp package dir (the release binaries ship inside it).
+ * First executable file of: `SUPERSURF_SERVER_BIN` (absolute, this process's env); the binary of the per-platform package
+ * `supersurf-mcp-<platform>-<arch>` that npm installed beside `root` (the supersurf-mcp package dir); then the dev-clone
+ * `<root>/bin/<goos>-<goarch>/supersurf-server` that `npm run build.shim` writes.
  */
 export function findShimBinary(root?: string): string | null {
   const env = process.env.SUPERSURF_SERVER_BIN;
   const target = shimTarget();
+  const pkgBin = root ? platformPackageBin(root) : null;
   const candidates = [
     ...(env && path.isAbsolute(env) ? [env] : []),
+    ...(pkgBin ? [pkgBin] : []),
     ...(root && target ? [path.join(root, 'bin', target, 'supersurf-server')] : []),
   ];
   return candidates.find((c) => {

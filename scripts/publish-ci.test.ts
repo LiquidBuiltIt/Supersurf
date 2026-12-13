@@ -11,9 +11,9 @@ const units = (conclusion = 'success') => GATED_RUNS.map((n) => done(n, conclusi
 const body = (runs: Run[]) => ({ total_count: runs.length, check_runs: runs });
 
 describe('STEPS', () => {
-  it('pushes main, waits for CI, publishes daemon then server, pushes the tag, then release and CWS', () => {
+  it('pushes main, waits for CI, publishes the platform packages, then daemon, then server, pushes the tag, then release and CWS', () => {
     const at = (s: string) => (STEPS as readonly string[]).indexOf(s);
-    const order = ['push-main', 'wait-ci', 'tag', 'publish-daemon', 'publish-server', 'push-tag', 'github-release', 'cws'];
+    const order = ['push-main', 'wait-ci', 'tag', 'publish-platforms', 'publish-daemon', 'publish-server', 'push-tag', 'github-release', 'cws'];
     expect(order.every((s) => at(s) >= 0), 'a step is missing').toBe(true);
     expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b));
   });

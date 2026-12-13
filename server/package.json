@@ -10,7 +10,6 @@
   },
   "files": [
     "dist",
-    "bin",
     "README.md",
     "LICENSE"
   ],
@@ -54,7 +53,7 @@
   "scripts": {
     "clean": "rm -rf dist",
     "build": "tsc && npx tsx ../scripts/shared.bundle.ts server && chmod +x dist/cli.js",
-    "prepublishOnly": "cp ../LICENSE . && npm run clean && npm --prefix .. run build.shared && npm --prefix .. run build.engine && npm run build && npx tsx ../scripts/shim-build.ts --check",
+    "prepublishOnly": "cp ../LICENSE . && npm run clean && npm --prefix .. run build.shared && npm --prefix .. run build.engine && npm run build",
     "dev": "npx tsx src/cli.ts --debug",
     "test": "npm run typecheck.tests && vitest run",
     "typecheck.tests": "tsc -p tsconfig.test.json",
@@ -65,6 +64,12 @@
     "commander": "^14.0.1",
     "jsonpath-plus": "^10.3.0",
     "supersurf-daemon": "4.2.1"
+  },
+  "optionalDependencies": {
+    "supersurf-mcp-linux-x64": "4.2.1",
+    "supersurf-mcp-linux-arm64": "4.2.1",
+    "supersurf-mcp-darwin-x64": "4.2.1",
+    "supersurf-mcp-darwin-arm64": "4.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -14,6 +14,9 @@ export const TARGETS: readonly Target[] = [
   { goos: 'darwin', goarch: 'arm64', nodePlatform: 'darwin', nodeArch: 'arm64', asset: 'darwin-arm64' },
 ];
 
+/** The npm package that holds this target's `supersurf-server` binary (an optional dependency of supersurf-mcp). */
+export const npmPackage = (t: Target): string => `supersurf-mcp-${t.nodePlatform}-${t.nodeArch}`;
+
 export function hostTarget(platform: string = process.platform, arch: string = process.arch): Target | null {
   return TARGETS.find((t) => t.nodePlatform === platform && t.nodeArch === arch) ?? null;
 }

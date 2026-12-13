@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TARGETS, hostTarget, shimTarget, shimDirName } from '../platform/targets';
+import { TARGETS, npmPackage, hostTarget, shimTarget, shimDirName } from '../platform/targets';
 
 function withPlatform<T>(platform: string, arch: string, fn: () => T): T {
   const p = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -14,6 +14,12 @@ describe('TARGETS', () => {
     expect(TARGETS.map((t) => `${t.goos}-${t.goarch}`)).toEqual(['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']);
     expect(TARGETS.map((t) => `${t.nodePlatform}-${t.nodeArch}`)).toEqual(['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']);
     expect(TARGETS.map((t) => t.asset)).toEqual(['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']);
+  });
+});
+
+describe('npmPackage', () => {
+  it('names the per-platform shim package by Node platform and arch', () => {
+    expect(TARGETS.map(npmPackage)).toEqual(['supersurf-mcp-linux-x64', 'supersurf-mcp-linux-arm64', 'supersurf-mcp-darwin-x64', 'supersurf-mcp-darwin-arm64']);
   });
 });
 

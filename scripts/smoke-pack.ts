@@ -2,18 +2,18 @@
 /**
  * Self-containment smoke test for the published packages.
  *
- * Packs `supersurf-daemon` and `supersurf-mcp` (the shim binaries ship inside
- * `supersurf-mcp`), installs the two tarballs together into a throwaway temp dir (no workspace symlinks),
+ * Packs `supersurf-daemon`, `supersurf-mcp` and the host's `supersurf-mcp-<platform>-<arch>`
+ * (the shim binaries ship in those per-platform packages), installs the three tarballs together into a
+ * throwaway temp dir (no workspace symlinks),
  * require()s the entrypoints and loads the engine through `engine-loader.js`.
  * If any module is missing from a tarball or its deps, the require throws and
  * this script exits non-zero.
  *
- * Then, from the installed packages only: the host shim binary under
- * `supersurf-mcp/bin/<goos>-<goarch>/` is 0755 and prints its version, the
- * server tarball has all four binaries at exactly 0755 and no Go source (no
- * `shim/` path), `findShimBinary` finds the host binary from the installed
- * `supersurf-mcp` root, and with `server.legacy` false in a throwaway HOME the
- * installed `supersurf-mcp` bin becomes that shim from its own `bin/`, whose `ensure` installs
+ * Then, from the installed packages only: the host shim binary in the installed platform package
+ * is 0755 and prints its version, the platform tarball holds exactly one binary at exactly 0755,
+ * the server tarball holds no binary, no Go source and no `shim/` path, `findShimBinary` finds the
+ * host binary from the installed `supersurf-mcp` root, and with `server.legacy` false in a throwaway
+ * HOME the installed `supersurf-mcp` bin becomes that shim from the platform package, whose `ensure` installs
  * `versions/<v>/` and starts the daemon from there; that daemon answers
  * `initialize` and `tools/list` through the shim. Never port 5555, never the
  * real ~/.supersurf, no SUPERSURF_DEV_ENVIRONMENT / SUPERSURF_SERVER_BIN.
@@ -30,6 +30,8 @@ import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import net from 'net';
+import { hostTarget, npmPackage } from '../shared/platform/targets';
+import { stagePlatformPackages } from './platform-packages';
 
 const root = resolve(__dirname, '..');
 const serverDir = join(root, 'server');
@@ -61,24 +63,33 @@ try {
   run('npm run build', join(root, 'daemon'));
   run('npm run build', serverDir);
 
-  console.log('→ Building the four shim binaries...');
+  console.log('→ Building the four shim binaries (they are staged into per-platform packages below)...');
   run('npm run build.shim.all', root);
 
-  console.log('→ Packing supersurf-daemon and supersurf-mcp...');
+  const host = hostTarget();
+  assert(host && (process.platform === 'linux' || process.platform === 'darwin'), `unsupported host ${process.platform}-${process.arch}`);
+  const platformName = npmPackage(host);
+  const serverVersion = JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8')).version;
+
+  console.log(`→ Packing supersurf-daemon, supersurf-mcp and ${platformName}...`);
   run('npm pack --pack-destination ' + work, join(root, 'daemon'));
   run('npm pack --pack-destination ' + work, serverDir);
+  const staged = stagePlatformPackages({ version: serverVersion, outDir: mkdtempSync(join(tmpdir(), 'ssp-p-')) }).find((p) => p.name === platformName)!;
+  run('npm pack --pack-destination ' + work, staged.dir);
   const tarballs = readdirSync(work).filter((f) => f.endsWith('.tgz'));
   const daemonTgz = tarballs.find((f) => f.startsWith('supersurf-daemon-'));
-  const serverTgz = tarballs.find((f) => f.startsWith('supersurf-mcp-'));
-  if (!daemonTgz || !serverTgz) throw new Error(`npm pack produced ${tarballs.join(', ')}`);
-  console.log(`  tarballs: ${[daemonTgz, serverTgz].map((t) => `${t} ${kb(join(work, t))}`).join(', ')}`);
+  const platformTgz = tarballs.find((f) => f.startsWith(`${platformName}-`));
+  const serverTgz = tarballs.find((f) => f.startsWith('supersurf-mcp-') && f !== platformTgz);
+  if (!daemonTgz || !serverTgz || !platformTgz) throw new Error(`npm pack produced ${tarballs.join(', ')}`);
+  console.log(`  tarballs: ${[daemonTgz, serverTgz, platformTgz].map((t) => `${t} ${kb(join(work, t))}`).join(', ')}`);
 
-  console.log('→ Installing both into a clean dir...');
+  console.log('→ Installing the three tarballs into a clean dir...');
   run('npm init -y', work);
   // npm rejects an override that differs from a direct dependency's spec (EOVERRIDE), so
   // declare the tarballs as direct deps and have the overrides reference those specs. The
-  // the server pins supersurf-daemon at the exact (unpublished) version.
-  run(`npm pkg set dependencies.supersurf-daemon=file:${daemonTgz} dependencies.supersurf-mcp=file:${serverTgz} 'overrides.supersurf-daemon=$supersurf-daemon'`, work);
+  // the server pins supersurf-daemon and its optional platform packages at the exact (unpublished) version.
+  // The three other platform packages are not on npm: npm skips them as optional.
+  run(`npm pkg set dependencies.supersurf-daemon=file:${daemonTgz} dependencies.supersurf-mcp=file:${serverTgz} dependencies.${platformName}=file:${platformTgz} 'overrides.supersurf-daemon=$supersurf-daemon' 'overrides.${platformName}=$${platformName}'`, work);
   run('npm install', work);
 
   const pkgRoot = join(work, 'node_modules', 'supersurf-mcp', 'dist');
@@ -121,14 +132,16 @@ try {
     throw new Error('supersurf-mcp tarball still ships dist/bin/ — the CLI leaked back in');
   }
 
-  // ---- the shim binaries inside supersurf-mcp ----
+  // ---- the shim binary in the installed platform package ----
   const nm = join(work, 'node_modules');
   const mcpRoot = join(nm, 'supersurf-mcp');
   const shimVersion = installed.version;
-  const arch = ({ x64: 'amd64', arm64: 'arm64' } as Record<string, string>)[process.arch];
-  assert(arch && (process.platform === 'linux' || process.platform === 'darwin'), `unsupported host ${process.platform}-${process.arch}`);
-  const hostBin = join(mcpRoot, 'bin', `${process.platform}-${arch}`, 'supersurf-server');
-  console.log('→ Checking the shim binaries in the installed supersurf-mcp...');
+  const hostBin = join(nm, platformName, 'bin', 'supersurf-server');
+  console.log(`→ Checking the shim binary in the installed ${platformName}...`);
+  assert(existsSync(hostBin), `${hostBin} missing: npm did not install the platform package`);
+  const others = readdirSync(nm).filter((n) => /^supersurf-mcp-(linux|darwin)-/.test(n) && n !== platformName);
+  assert(others.length === 0, `npm installed other platform packages: ${others.join(', ')}`);
+  ok('only the host platform package is installed');
   // npm keeps the tarball's mode minus the umask, so an install under umask 002 is 0775: require at least 0755 here and exactly 0755 in the tarball.
   assert((statSync(hostBin).mode & 0o755) === 0o755, `${hostBin} is not at least mode 0755`);
   ok('installed host binary is executable (mode >= 0755)');
@@ -136,11 +149,11 @@ try {
   assert(ver.status === 0 && ver.stdout.includes(shimVersion), `--version printed ${JSON.stringify(ver.stdout)} (stderr ${ver.stderr}), want ${shimVersion}`);
   ok(`--version prints ${shimVersion}`);
   const listing = run(`tar tzf ${join(work, serverTgz)}`, work).split('\n').filter(Boolean);
-  const tvz = run(`tar tvzf ${join(work, serverTgz)}`, work).split('\n').filter((l) => /\/supersurf-server$/.test(l));
-  assert(tvz.length === 4, `server tarball holds ${tvz.length} supersurf-server binaries, want 4 (linux/darwin x amd64/arm64)`);
-  const badModes = tvz.filter((l) => !l.startsWith('-rwxr-xr-x'));
-  assert(badModes.length === 0, `server tarball binaries not exactly 0755:\n${badModes.join('\n')}`);
-  ok('all four binaries in the server tarball are exactly mode 0755');
+  const serverBins = listing.filter((f) => /(^|\/)supersurf-server$/.test(f));
+  assert(serverBins.length === 0, `server tarball still holds binaries: ${serverBins.join(', ')}`);
+  const tvz = run(`tar tvzf ${join(work, platformTgz)}`, work).split('\n').filter((l) => /\/supersurf-server$/.test(l));
+  assert(tvz.length === 1 && tvz[0].startsWith('-rwxr-xr-x'), `platform tarball must hold exactly one supersurf-server at exactly 0755:\n${tvz.join('\n')}`);
+  ok('server tarball holds no binary; the platform tarball holds one at exactly mode 0755');
   const goFiles = listing.filter((f) => /\.go$|(^|\/)go\.(mod|sum)$/.test(f));
   assert(goFiles.length === 0, `server tarball holds Go source: ${goFiles.join(', ')}`);
   const shimPaths = listing.filter((f) => /^package\/shim(\/|$)/.test(f));
@@ -193,7 +206,7 @@ try {
   if (process.platform === 'linux') {
     for (let i = 0; i < 200 && basename(exe()) !== 'supersurf-server'; i++) await sleep(25);
     assert(exe() === realpathSync(hostBin), `/proc/${mcp.pid}/exe is ${exe()}, want ${hostBin}`);
-    ok(`pid ${mcp.pid} became the installed shim from supersurf-mcp/bin (same pid)`);
+    ok(`pid ${mcp.pid} became the installed shim from the platform package (same pid)`);
   }
 
   // The shim answers locally until its daemon is up; the first start installs versions/<v>/ (copies sharp etc.).
@@ -233,7 +246,7 @@ try {
   assert(!alive(daemonPid) && !alive(mcp.pid!), 'a started process is still alive');
   server = undefined;
 
-  console.log('\n✓ Smoke test passed — the packed daemon and server (with its shim binaries) install together and run.');
+  console.log('\n✓ Smoke test passed — the packed daemon, server and host platform package install together and run.');
 } finally {
   if (server?.pid && alive(server.pid)) server.kill('SIGKILL');
   rmSync(work, { recursive: true, force: true });
