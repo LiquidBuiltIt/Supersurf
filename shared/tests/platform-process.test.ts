@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import { existsSync } from 'fs';
-import { stopProcess, isZombie, processArgv, canInspectProcesses, npxCommand } from '../platform/process';
+import { stopProcess, isZombie, processArgv, canInspectProcesses, npxCommand, hasGracefulSignal, pidRunsImage } from '../platform/process';
+
+const WIN = process.platform === 'win32';
 
 const HAS_PROC = existsSync('/proc/self');
 const NO_SUCH_PID = 0x7ffffffe;
@@ -66,6 +68,37 @@ describe('processArgv', () => {
 
 it('canInspectProcesses is true exactly when /proc exists', () => {
   expect(canInspectProcesses()).toBe(HAS_PROC);
+});
+
+describe('hasGracefulSignal and pidRunsImage', () => {
+  it.skipIf(WIN)('POSIX: a graceful signal exists and the image is unknown', () => {
+    expect(hasGracefulSignal()).toBe(true);
+    expect(pidRunsImage(process.pid, process.execPath)).toBeNull();
+  });
+
+  it.runIf(WIN)('Windows: no graceful signal, no inspection, image check by name', () => {
+    expect(hasGracefulSignal()).toBe(false);
+    expect(canInspectProcesses()).toBe(false);
+    expect(isZombie(process.pid)).toBe(false);
+    expect(processArgv(process.pid)).toBeNull();
+    expect(pidRunsImage(process.pid, process.execPath)).toBe(true);
+    expect(pidRunsImage(process.pid, 'chrome.exe')).toBe(false);
+    expect(pidRunsImage(NO_SUCH_PID, process.execPath)).toBe(false);
+  });
+});
+
+describe.runIf(WIN)('stopProcess on Windows', () => {
+  it('tree plus force kills the child and its grandchild; a dead pid throws ESRCH', async () => {
+    const script = "const g=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e3)'],{stdio:'ignore'});console.log(g.pid);setInterval(()=>{},1e3)";
+    const c = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const gpid = await new Promise<number>((r) => c.stdout!.once('data', (d) => r(parseInt(String(d), 10))));
+    const done = new Promise((r) => c.once('exit', r));
+    stopProcess(c.pid!, { force: true, tree: true });
+    await done;
+    await new Promise((r) => setTimeout(r, 300));
+    expect(() => process.kill(gpid, 0)).toThrow();
+    expect(() => stopProcess(NO_SUCH_PID, { force: true, tree: true })).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+  });
 });
 
 describe('npxCommand', () => {

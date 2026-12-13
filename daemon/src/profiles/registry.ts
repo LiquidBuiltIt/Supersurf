@@ -12,6 +12,7 @@ import path from 'path';
 import type { FileLogger } from 'shared';
 import { stopProcess } from 'shared';
 import type { ProfileConfig } from './types';
+import { pidNotChromium } from './chrome';
 import type { SessionRegistry } from '../session';
 
 const debugLog = (...args: unknown[]) => {
@@ -153,8 +154,12 @@ export class ProfileRegistry {
         throw new Error(`Profile '${name}' has a user-opened browser running. Close the browser window first, then delete the profile.`);
       }
       try {
-        stopProcess(pid, { tree: true });
-        debugLog(`Killed Chromium for profile "${name}" (pid ${pid})`);
+        if (pidNotChromium(pid)) {
+          debugLog(`Pid ${pid} for profile "${name}" is not Chromium (reused), not killed`);
+        } else {
+          stopProcess(pid, { tree: true });
+          debugLog(`Killed Chromium for profile "${name}" (pid ${pid})`);
+        }
       } catch {}
       this.clearRunningPid(name);
     }

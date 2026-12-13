@@ -9,7 +9,7 @@ import path from 'path';
 import os from 'os';
 import { execSync, spawn, type ChildProcess } from 'child_process';
 import type { FileLogger } from 'shared';
-import { daemonCommand, stopProcess } from 'shared';
+import { daemonCommand, stopProcess, pidRunsImage } from 'shared';
 import type { PidLogEntry } from './types';
 
 const SUPERSURF_DIR = path.join(os.homedir(), '.supersurf');
@@ -321,6 +321,7 @@ export function spawnChromium(
 
   const child = spawn(binary, args, {
     detached: true,
+    windowsHide: true,
     stdio: logFd === null ? 'ignore' : ['ignore', logFd, logFd],
     env: { ...process.env, ...discoverDisplayEnv(process.env) },
   });
@@ -373,9 +374,16 @@ export function findOrphanPids(entries: PidLogEntry[]): number[] {
   return [...alive.values()].filter((e) => e.owner !== 'user').map((e) => e.pid);
 }
 
+/** True when `pid` is known not to run a Chromium binary (a reused pid on Windows). False when unknown (POSIX, no binary found, tool failure). */
+export function pidNotChromium(pid: number): boolean {
+  const bin = findChromiumBinary();
+  return bin !== null && pidRunsImage(pid, bin) === false;
+}
+
 /** Kill orphan Chromium processes and log kill events. */
 export function killOrphanPids(pids: number[]): void {
   for (const pid of pids) {
+    if (pidNotChromium(pid)) { debugLog(`Orphan pid ${pid} is not Chromium (reused), not killed`); continue; }
     try {
       stopProcess(pid, { tree: true });
       debugLog(`Killed orphan Chromium process: ${pid}`);

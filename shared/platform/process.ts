@@ -1,5 +1,5 @@
 /**
- * Process control and inspection. POSIX bodies; the Windows epic (BACKLOG #107) adds win32 ones.
+ * Process control and inspection. POSIX bodies, plus the win32 ones of the Windows epic (BACKLOG #107).
  *
  * @module platform/process
  */
@@ -14,9 +14,39 @@ export interface StopOptions {
   tree?: boolean;
 }
 
-/** Stop `pid`. Throws as `process.kill` does (ESRCH, EPERM); callers that do not care wrap it. */
+/**
+ * Stop `pid`. Throws as `process.kill` does (ESRCH, EPERM); callers that do not care wrap it.
+ * Windows: `tree` runs `taskkill /T` (a non-forced one sends WM_CLOSE, which a windowless process
+ * ignores; every caller escalates to `force` after a wait); otherwise `process.kill`, a hard kill.
+ */
 export function stopProcess(pid: number, opts: StopOptions = {}): void {
-  process.kill(pid, opts.force ? 'SIGKILL' : 'SIGTERM');
+  if (process.platform !== 'win32') { process.kill(pid, opts.force ? 'SIGKILL' : 'SIGTERM'); return; }
+  if (!opts.tree) { process.kill(pid); return; }
+  try {
+    execFileSync('taskkill', ['/PID', String(pid), '/T', ...(opts.force ? ['/F'] : [])], { stdio: 'ignore', windowsHide: true });
+  } catch (err) {
+    if ((err as { status?: number }).status === 128) throw Object.assign(new Error(`kill ESRCH: no process ${pid}`), { code: 'ESRCH' });
+    throw err;
+  }
+}
+
+/** True when a signal lets the target run its shutdown code (POSIX SIGTERM). Windows has none: use `daemon_stop`. */
+export function hasGracefulSignal(): boolean {
+  return process.platform !== 'win32';
+}
+
+/**
+ * Does `pid` run the image `exe` (compared by file name, case-insensitive)? POSIX: null (unknown;
+ * callers act as before). Windows: `tasklist` says; null when the tool fails. Windows reuses pids fast,
+ * so orphan sweeps skip a kill on `false`.
+ */
+export function pidRunsImage(pid: number, exe: string): boolean | null {
+  if (process.platform !== 'win32') return null;
+  try {
+    const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true });
+    const m = /^"([^"]*)"/m.exec(out);
+    return m ? m[1].toLowerCase() === path.win32.basename(exe).toLowerCase() : false;
+  } catch { return null; }
 }
 
 /** True when `pid` is a zombie (state Z in /proc: dead, but its parent has not reaped it). False when unknown. */
