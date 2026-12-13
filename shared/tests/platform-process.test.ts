@@ -88,6 +88,16 @@ describe('hasGracefulSignal and pidRunsImage', () => {
 });
 
 describe.runIf(WIN)('stopProcess on Windows', () => {
+  const nodeChild = () => spawn(process.execPath, ['-e', 'setInterval(()=>{},1e3)'], { stdio: 'ignore' });
+  for (const [name, opts] of [['default', {}], ['force', { force: true }], ['tree without force', { tree: true }]] as const) {
+    it(`${name} ends a node child`, async () => {
+      const c = nodeChild();
+      const done = new Promise((r) => c.once('exit', r));
+      stopProcess(c.pid!, opts);
+      await done;
+    });
+  }
+
   it('tree plus force kills the child and its grandchild; a dead pid throws ESRCH', async () => {
     const script = "const g=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e3)'],{stdio:'ignore'});console.log(g.pid);setInterval(()=>{},1e3)";
     const c = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
