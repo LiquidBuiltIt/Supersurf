@@ -443,7 +443,7 @@ export function runPlaybookScript(opts: PlaybookRunOptions): Promise<PlaybookRun
     const flags = permissionFlagsFor(process.version, entry.entry);
     const child = spawn(entry.command, [...flags, ...entry.argv], {
       // No credentials or config; win32 gets SystemRoot only (see childEnv).
-      env: childEnv(),
+      env: {}, // TEMP F4 probe
       // A cwd it has no reason to touch.
       cwd: os.tmpdir(),
       // Pipes only. No 'ipc' — that is why this is spawn and not fork.
