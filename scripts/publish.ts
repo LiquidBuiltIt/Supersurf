@@ -15,26 +15,29 @@
  * Pipeline (STEPS in publish-ci.ts; a re-run resumes at the first incomplete step):
  *   0. Pre-flight: CWS auth, npm login, branch is main, clean tree, HEAD is a bump commit
  *      (HEAD^ == origin/main, or HEAD == origin/main on a re-run) touching only bump files.
- *      Then build the four shim binaries and `npm publish --dry-run` both packages.
+ *      Then build the four shim binaries, stage the four platform packages and `npm publish --dry-run` all six packages.
  *   1. push-main       git push origin main
  *   2. wait-ci         poll the check runs of HEAD until the 9 gated `unit (...)` runs are green
  *   3. tag             git tag v<ver> (skipped if already on HEAD)
- *   4. publish-daemon  npm publish (skipped if already on npm)
- *   5. publish-server  npm publish (skipped if already on npm)
- *   6. push-tag        git push origin refs/tags/v<ver> (that one tag, never --tags)
- *   7. github-release  compile the four supersurf binaries, create the release, upload them
+ *   4. publish-platforms  npm publish the four `supersurf-mcp-<platform>-<arch>` shim packages (each skipped if already on npm)
+ *   5. publish-daemon  npm publish (skipped if already on npm)
+ *   6. publish-server  npm publish (skipped if already on npm)
+ *   7. push-tag        git push origin refs/tags/v<ver> (that one tag, never --tags)
+ *   8. github-release  compile the four supersurf binaries, create the release, upload them
  *                      (docs/install.sh downloads these)
- *   8. cws             build extension zip + upload + publish to CWS
+ *   9. cws             build extension zip + upload + publish to CWS
  *
  * Tags are created here, not by version.bump, so they only exist for versions
  * that were actually shipped.
  */
 
-import { readFileSync, existsSync, statSync, createReadStream } from 'fs';
+import { readFileSync, existsSync, statSync, createReadStream, mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
 import { resolve } from 'path';
 import { execSync, execFileSync } from 'child_process';
 import { runReleaseTests } from './release-gate';
-import { NPM_PACKAGES, npmPublishState, publishNpmPackage, prepareShimBinaries } from './publish-npm';
+import { NPM_PACKAGES, PLATFORM_PACKAGES, npmPublishState, publishNpmPackage, publishPlatformPackages, prepareShimBinaries } from './publish-npm';
+import { stagePlatformPackages, type StagedPackage } from './platform-packages';
 import { STEPS, waitForCi, nonBumpFiles, type StepName } from './publish-ci';
 
 // ── ANSI ─────────────────────────────────────────────────────
@@ -306,7 +309,7 @@ async function preflight(): Promise<{ version: string; cwsToken: string; clientI
 
   // 5. Which packages are already on npm at this version. Not an error: a re-run after a partial
   // release resumes and skips them. An unverifiable registry state is one: it must not fail open.
-  for (const pkg of NPM_PACKAGES) {
+  for (const pkg of [...PLATFORM_PACKAGES.map((name) => ({ name })), ...NPM_PACKAGES]) {
     try {
       ok(`${pkg.name}@${version} ${npmPublishState(pkg.name, version) === 'published' ? 'is already on npm (will be skipped)' : 'is not on npm yet'}`);
     } catch (err) {
@@ -521,6 +524,10 @@ async function main() {
   }
   ok('Shim binaries built and checked');
 
+  // One package per target, each holding only its own binary; supersurf-mcp lists them as optionalDependencies.
+  const staged: StagedPackage[] = stagePlatformPackages({ version, outDir: mkdtempSync(resolve(tmpdir(), 'supersurf-platform-')) });
+  ok(`Staged ${staged.length} platform packages`);
+
   // `npm publish --dry-run` runs each package's prepublishOnly, so a broken package stops the
   // release here, not after the daemon is already on npm. Skipped for a package already published.
   for (const pkg of NPM_PACKAGES) {
@@ -530,6 +537,16 @@ async function main() {
       execSync('npm publish --dry-run', { cwd: resolve(root, pkg.dir), stdio: 'inherit' });
     } catch (err) {
       fail(`npm publish --dry-run failed in ${pkg.dir}: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  }
+  for (const pkg of staged) {
+    if (npmPublishState(pkg.name, version) === 'published') continue;
+    info(`npm publish --dry-run for ${pkg.name}...`);
+    try {
+      execSync('npm publish --dry-run', { cwd: pkg.dir, stdio: 'inherit' });
+    } catch (err) {
+      fail(`npm publish --dry-run failed for ${pkg.name}: ${(err as Error).message}`);
       process.exit(1);
     }
   }
@@ -555,6 +572,15 @@ async function main() {
     'push-main': pushMain,
     'wait-ci': waitCi,
     'tag': () => tagHead(version),
+    // Before the server: it lists them as optionalDependencies, so a server on npm with no platform package installs no shim.
+    'publish-platforms': () => {
+      const out = publishPlatformPackages(staged, version, (cmd, cwd) => {
+        info(`Publishing ${cwd.slice(cwd.lastIndexOf('/') + 1)} to npm...`);
+        execSync(cmd, { cwd, stdio: 'inherit' });
+      });
+      if (out.every(([, o]) => o === 'skipped')) results['publish-platforms'] = 'skipped';
+      for (const [name, o] of out) ok(`${name}@${version} ${o === 'skipped' ? 'already on npm, skipped' : 'published to npm'}`);
+    },
     'publish-daemon': () => publishNpm('publish-daemon', version),
     'publish-server': () => publishNpm('publish-server', version),
     'push-tag': () => pushTag(version),

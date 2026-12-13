@@ -5,7 +5,7 @@
 import { VERSION_TARGETS, EXTENSION_CHANGELOG_JSON } from './bump-helpers';
 
 /** Release pipeline order. `publish.ts` runs its handlers in exactly this order; a re-run resumes at the first incomplete one. */
-export const STEPS = ['push-main', 'wait-ci', 'tag', 'publish-daemon', 'publish-server', 'push-tag', 'github-release', 'cws'] as const;
+export const STEPS = ['push-main', 'wait-ci', 'tag', 'publish-platforms', 'publish-daemon', 'publish-server', 'push-tag', 'github-release', 'cws'] as const;
 export type StepName = (typeof STEPS)[number];
 
 /** The `unit` matrix in `.github/workflows/ci.yml` (a test keeps the two in sync). */

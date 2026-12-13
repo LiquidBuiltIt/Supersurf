@@ -31,7 +31,7 @@ import { execSync } from 'child_process';
 import { cutUnreleased } from './changelog-cut';
 import { scaffoldPost } from './blog.scaffold';
 import { releasedChangelogJson } from './changelog-json';
-import { VERSION_TARGETS, PINNED_DEPENDENCIES, bumpMcpPins, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile } from './bump-helpers';
+import { VERSION_TARGETS, bumpPins, bumpMcpPins, EXTENSION_CHANGELOG_JSON, assertCleanMain, stagedPaths, commitRelease, bumpLockfile } from './bump-helpers';
 
 // ANSI colors
 const yellow = '\x1b[33m';
@@ -182,7 +182,7 @@ for (const rel of targets) {
   const pkg = JSON.parse(readFileSync(file, 'utf8'));
   pkg.version = next;
   // supersurf-mcp ships with exactly the daemon, cut in the same release.
-  for (const dep of PINNED_DEPENDENCIES) if (pkg.dependencies?.[dep] !== undefined) pkg.dependencies[dep] = next;
+  bumpPins(pkg, next);
   bumpMcpPins(pkg, next);
   writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
   console.log(`  ${rel}: ${current} -> ${next}`);
