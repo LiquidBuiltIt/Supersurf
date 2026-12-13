@@ -49,7 +49,7 @@ import { acquirePidFile, releaseFiles, clearStaleSocket, sockIdentity, type Sock
 import { DaemonExperimentRegistry } from './experiments/index';
 import { ProfileRegistry } from './profiles/registry';
 import { ensureExtension, isExtensionCached, getExtensionDir } from './profiles/extension-source';
-import { replayPidLog, findOrphanPids, killOrphanPids, truncatePidLog, appendPidLog, pidNotChromium } from './profiles/chrome';
+import { replayPidLog, findOrphanPids, killOrphanPids, truncatePidLog, appendPidLog, pidNotChromium, setConfiguredChromePath } from './profiles/chrome';
 import {
   SUPERSURF_DIR,
   PID_FILE,
@@ -142,6 +142,7 @@ async function main(): Promise<void> {
     file: fileCfg,
     onWarn: (m) => console.warn(`[daemon] ${m}`),
   });
+  setConfiguredChromePath(cfg.get().profiles.chrome_path);
   const port = cfg.get().daemon.port;
   const idleTimeoutMs = cfg.get().daemon.idle_timeout_ms;
 

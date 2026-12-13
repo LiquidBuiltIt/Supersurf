@@ -9,7 +9,7 @@ import path from 'path';
 import os from 'os';
 import { execSync, spawn, type ChildProcess } from 'child_process';
 import type { FileLogger } from 'shared';
-import { daemonCommand, stopProcess, pidRunsImage } from 'shared';
+import { daemonCommand, stopProcess, pidRunsImage, hasGracefulSignal } from 'shared';
 import type { PidLogEntry } from './types';
 
 const SUPERSURF_DIR = path.join(os.homedir(), '.supersurf');
@@ -374,9 +374,17 @@ export function findOrphanPids(entries: PidLogEntry[]): number[] {
   return [...alive.values()].filter((e) => e.owner !== 'user').map((e) => e.pid);
 }
 
+let configuredChromePath: string | null = null;
+
+/** Records `profiles.chrome_path` so `pidNotChromium` compares against the binary the daemon actually spawns. */
+export function setConfiguredChromePath(p: string | null | undefined): void {
+  configuredChromePath = p?.trim() || null;
+}
+
 /** True when `pid` is known not to run a Chromium binary (a reused pid on Windows). False when unknown (POSIX, no binary found, tool failure). */
 export function pidNotChromium(pid: number): boolean {
-  const bin = findChromiumBinary();
+  if (hasGracefulSignal()) return false; // POSIX: pidRunsImage is always null, so skip the binary lookup
+  const bin = configuredChromePath ?? findChromiumBinary();
   return bin !== null && pidRunsImage(pid, bin) === false;
 }
 
