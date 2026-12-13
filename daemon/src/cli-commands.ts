@@ -8,7 +8,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { spawn, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
+import { StringDecoder } from 'string_decoder';
 import {
   HARDCODED_DEFAULTS,
   daemonCommand,
@@ -223,6 +224,48 @@ export async function printStatus(verbose: boolean): Promise<void> {
 
 // ─── Observe Command ─────────────────────────────────────────
 
+/**
+ * Print the last `lines` lines of `file`, then every byte appended after. A shrunk or replaced file
+ * (log rotation) restarts from 0. Returns a stop function. Same on every OS: no `tail` needed.
+ */
+export function followFile(
+  file: string,
+  write: (text: string) => void,
+  opts: { lines?: number; interval?: number } = {},
+): () => void {
+  const decoder = new StringDecoder('utf8');
+  let offset = 0;
+  let ino: number | bigint = -1;
+  try {
+    const st = fs.statSync(file);
+    const all = fs.readFileSync(file, 'utf8');
+    const rows = all.split('\n');
+    if (rows[rows.length - 1] === '') rows.pop();
+    const tailText = rows.slice(-(opts.lines ?? 10)).join('\n');
+    if (tailText) write(tailText + '\n');
+    offset = Buffer.byteLength(all);
+    ino = st.ino;
+  } catch {}
+
+  // A stat poll, not fs.watchFile: watchFile takes its baseline stat asynchronously and misses a write made before it.
+  const timer = setInterval(() => {
+    let cur: fs.Stats;
+    try { cur = fs.statSync(file); } catch { offset = 0; ino = -1; return; } // gone mid-rotation
+    if (cur.ino !== ino || cur.size < offset) { offset = 0; ino = cur.ino; }
+    if (cur.size <= offset) return;
+    try {
+      const fd = fs.openSync(file, 'r');
+      try {
+        const buf = Buffer.alloc(cur.size - offset);
+        const n = fs.readSync(fd, buf, 0, buf.length, offset);
+        offset += n;
+        write(decoder.write(buf.subarray(0, n)));
+      } finally { fs.closeSync(fd); }
+    } catch {}
+  }, opts.interval ?? 250);
+  return () => clearInterval(timer);
+}
+
 export function observe(): void {
   if (!fs.existsSync(LOG_FILE)) {
     console.error(`Log file not found: ${LOG_FILE}`);
@@ -230,9 +273,8 @@ export function observe(): void {
   }
 
   console.log(`Tailing ${LOG_FILE} (Ctrl+C to stop)\n`);
-  const tail = spawn('tail', ['-F', LOG_FILE], { stdio: 'inherit' });
-  tail.on('exit', (code) => process.exit(code ?? 0));
-  process.on('SIGINT', () => { tail.kill(); process.exit(0); });
+  const stop = followFile(LOG_FILE, (t) => process.stdout.write(t));
+  process.on('SIGINT', () => { stop(); process.exit(0); });
 }
 
 // ─── Stop Command ───────────────────────────────────────────
