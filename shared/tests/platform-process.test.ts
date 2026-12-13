@@ -10,21 +10,21 @@ const NO_SUCH_PID = 0x7ffffffe;
 const exitSignal = (c: ChildProcess) => new Promise<NodeJS.Signals | null>((r) => c.once('exit', (_code, sig) => r(sig)));
 
 describe('stopProcess', () => {
-  it('sends SIGTERM by default', async () => {
+  it.skipIf(WIN)('sends SIGTERM by default', async () => {
     const c = spawn('sleep', ['30']);
     const done = exitSignal(c);
     stopProcess(c.pid!);
     expect(await done).toBe('SIGTERM');
   });
 
-  it('sends SIGKILL with force', async () => {
+  it.skipIf(WIN)('sends SIGKILL with force', async () => {
     const c = spawn('sleep', ['30']);
     const done = exitSignal(c);
     stopProcess(c.pid!, { force: true });
     expect(await done).toBe('SIGKILL');
   });
 
-  it('sends SIGTERM with tree: tree has no effect on POSIX', async () => {
+  it.skipIf(WIN)('sends SIGTERM with tree: tree has no effect on POSIX', async () => {
     const c = spawn('sleep', ['30']);
     const done = exitSignal(c);
     stopProcess(c.pid!, { tree: true });

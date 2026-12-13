@@ -8,6 +8,7 @@
     "tests/config.types.test.ts",
     "tests/daemon-ipc.link.test.ts",
     "tests/daemon-ipc.piggyback.test.ts",
+    "tests/daemon-ipc.stop.test.ts",
     "tests/keychain.linux.test.ts",
     "tests/keychain.macos.test.ts",
     "tests/logger.registry.test.ts",
@@ -15,6 +16,7 @@
     "tests/platform-endpoint-acl.test.ts",
     "tests/platform-endpoint-tcp.test.ts",
     "tests/platform-fs.test.ts",
+    "tests/platform-process.test.ts",
     "tests/platform-targets.test.ts",
     "tests/version-state.test.ts"
   ],
