@@ -7,6 +7,7 @@
  * @module profiles/registry
  */
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { FileLogger } from 'shared';
@@ -83,6 +84,35 @@ export class ProfileRegistry {
 
     debugLog(`Profile created: "${name}"`);
     return config;
+  }
+
+  /** Create a temporary profile for `connect throwaway`. Deleted when its last session ends. */
+  createThrowaway(): ProfileConfig {
+    let name: string;
+    do {
+      name = `tmp-${crypto.randomBytes(4).toString('hex')}`;
+    } while (this.exists(name));
+    const config = this.create(name);
+    config.throwaway = true;
+    fs.writeFileSync(this.configPath(name), JSON.stringify(config, null, 2), 'utf8');
+    return config;
+  }
+
+  /** True only for a profile created by `createThrowaway`. */
+  isThrowaway(name: string): boolean {
+    return this.get(name)?.throwaway === true;
+  }
+
+  /** Delete every throwaway profile an earlier daemon left behind. Cold start only. */
+  sweepThrowaway(): string[] {
+    const removed: string[] = [];
+    for (const { name } of this.list()) {
+      if (!this.isThrowaway(name)) continue;
+      fs.rmSync(this.profileDir(name), { recursive: true, force: true });
+      removed.push(name);
+    }
+    if (removed.length > 0) debugLog(`Swept throwaway profiles: ${removed.join(', ')}`);
+    return removed;
   }
 
   /** List all profiles with their running state. */
