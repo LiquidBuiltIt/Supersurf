@@ -347,8 +347,9 @@ func TestHandshakeEnvAllowlist(t *testing.T) {
 	t.Setenv("SUPERSURF_ALLOW_UNSANDBOXED_PLAYBOOK", "1")
 	t.Setenv("SUPERSURF_PORT", "1234")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "nope")
+	t.Setenv("SUPERSURF_THROWAWAY_DEFAULT", "1")
 	m := collectHandshakeEnv()
-	if m["SUPERSURF_EXPERIMENTS"] != "a" || len(m) != 1 {
+	if m["SUPERSURF_EXPERIMENTS"] != "a" || m["SUPERSURF_THROWAWAY_DEFAULT"] != "1" || len(m) != 2 {
 		t.Fatalf("allowlist leaked: %v", m)
 	}
 }

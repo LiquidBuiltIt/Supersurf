@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AgentSession, BackendConfig } from '../src/backend';
+import { getConnectionToolSchemas } from '../src/backend/schemas';
 import { ConfigService, versionMismatch } from 'shared';
 import { createFakeHost } from './helpers/fake-host';
 import type { EngineHost } from '../src/host';
@@ -367,6 +368,106 @@ describe('AgentSession', () => {
 
       expect(result.error).not.toBe('extension_version_mismatch');
       expect(backend.state).toBe('active');
+    });
+
+    describe('throwaway', () => {
+      const connectReply = (profile: string) => async (method: string) =>
+        method === 'profiles.connect' ? { success: true, profile, throwaway: true } : {};
+      const hasProfilesConnect = () =>
+        mockDaemonClientInstance.sendCmd.mock.calls.some((c: any[]) => c[0] === 'profiles.connect');
+      let throwawayDefaultBackend: AgentSession;
+
+      beforeEach(async () => {
+        mockDaemonClientInstance.sendCmd.mockReset().mockResolvedValue(undefined);
+        throwawayDefaultBackend = new AgentSession(
+          makeConfig({
+            configService: new ConfigService({
+              cli: {},
+              env: {},
+              file: { agents: { multi_agent: true }, profiles: { throwaway_default: true } },
+            }),
+          }),
+          host,
+        );
+        await throwawayDefaultBackend.initialize(makeMockServer(), {});
+      });
+
+      it('throwaway: true asks the daemon for a throwaway profile and records its name', async () => {
+        mockDaemonClientInstance.sendCmd.mockImplementation(connectReply('tmp-1234abcd'));
+
+        const result = await backend.callTool('connect', { username: 'test', throwaway: true }, { rawResult: true });
+
+        expect(result.success).not.toBe(false);
+        expect(result.profile).toBe('tmp-1234abcd');
+        expect(result.throwaway).toBe(true);
+        expect(mockDaemonClientInstance.sendCmd).toHaveBeenCalledWith('profiles.connect', { throwaway: true }, 50000);
+        expect(backend.profile).toBe('tmp-1234abcd');
+      });
+
+      it('names the throwaway profile in the human-readable result', async () => {
+        mockDaemonClientInstance.sendCmd.mockImplementation(connectReply('tmp-1234abcd'));
+        const result = await backend.callTool('connect', { username: 'test', throwaway: true });
+        expect(result.content[0].text).toContain('**Profile:** tmp-1234abcd (throwaway');
+      });
+
+      it('refuses profile plus throwaway before opening a daemon link', async () => {
+        const result = await backend.callTool(
+          'connect',
+          { username: 'test', profile: 'work', throwaway: true },
+          { rawResult: true },
+        );
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('profile_and_throwaway');
+        expect(backend.state).toBe('passive');
+        expect(host.openLink).not.toHaveBeenCalled();
+      });
+
+      it('refuses a throwaway that is not a boolean before opening a daemon link', async () => {
+        const result = await backend.callTool('connect', { username: 'test', throwaway: 'yes' }, { rawResult: true });
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('throwaway_not_boolean');
+        expect(backend.state).toBe('passive');
+        expect(host.openLink).not.toHaveBeenCalled();
+      });
+
+      it('profiles.throwaway_default true makes a profile-less connect throwaway', async () => {
+        mockDaemonClientInstance.sendCmd.mockImplementation(connectReply('tmp-0000ffff'));
+        const result = await throwawayDefaultBackend.callTool('connect', { username: 'test' }, { rawResult: true });
+        expect(result.success).not.toBe(false);
+        expect(mockDaemonClientInstance.sendCmd).toHaveBeenCalledWith('profiles.connect', { throwaway: true }, 50000);
+      });
+
+      it('an explicit profile beats a true default', async () => {
+        await throwawayDefaultBackend.callTool('connect', { username: 'test', profile: 'work' }, { rawResult: true });
+        expect(mockDaemonClientInstance.sendCmd).toHaveBeenCalledWith('profiles.connect', { profile: 'work' }, 50000);
+      });
+
+      it('throwaway: false overrides a true default and connects unmanaged', async () => {
+        await throwawayDefaultBackend.callTool('connect', { username: 'test', throwaway: false }, { rawResult: true });
+        expect(hasProfilesConnect()).toBe(false);
+      });
+
+      it('the default (false) leaves a profile-less connect unmanaged', async () => {
+        await backend.callTool('connect', { username: 'test' }, { rawResult: true });
+        expect(hasProfilesConnect()).toBe(false);
+      });
+
+      it('does not refuse a throwaway connect over the unmanaged slot error', async () => {
+        mockDaemonClientInstance.extensionVersionError =
+          'Extension version 2.9.0 is not compatible with SuperSurf 3.4.0.';
+        mockDaemonClientInstance.sendCmd.mockImplementation(connectReply('tmp-1234abcd'));
+        const result = await backend.callTool('connect', { username: 'test', throwaway: true }, { rawResult: true });
+        expect(result.error).not.toBe('extension_version_mismatch');
+        expect(backend.state).toBe('active');
+      });
+
+      it('both connect schemas expose an optional boolean throwaway', () => {
+        for (const multi of [true, false]) {
+          const connect = getConnectionToolSchemas(multi).find((t) => t.name === 'connect')!;
+          expect((connect.inputSchema.properties as any).throwaway.type).toBe('boolean');
+          expect(connect.inputSchema.required).not.toContain('throwaway');
+        }
+      });
     });
 
     it('does not refuse when a healthy extension still serves the unmanaged slot', async () => {

@@ -13,6 +13,8 @@ export interface ProfileConfig {
   created: string;
   initialized: boolean;
   experiments?: Record<string, boolean>;
+  /** Temporary profile from `connect throwaway`; deleted when its last session ends. */
+  throwaway?: boolean;
 }
 
 /** Runtime profile entry combining config with process state. */

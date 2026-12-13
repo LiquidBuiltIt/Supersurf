@@ -80,6 +80,10 @@ export function loadEnvConfig(env: Record<string, string | undefined>): LoadResu
     out.agents = { ...(out.agents || {}), multi_agent: true };
   }
 
+  if (isTruthy(env.SUPERSURF_THROWAWAY_DEFAULT)) {
+    out.profiles = { ...(out.profiles || {}), throwaway_default: true };
+  }
+
   if (isTruthy(env.SUPERSURF_DISABLE_LEGACY_SERVER)) {
     out.server = { legacy: false };
   }

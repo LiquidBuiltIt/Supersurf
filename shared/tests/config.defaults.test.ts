@@ -49,6 +49,11 @@ describe('config defaults', () => {
     expect(SCAFFOLD_DEFAULTS.agents.idle_timeout_ms).toBe(600_000);
   });
 
+  it('profiles.throwaway_default defaults to off and is scaffolded off', () => {
+    expect(HARDCODED_DEFAULTS.profiles.throwaway_default).toBe(false);
+    expect(SCAFFOLD_DEFAULTS.profiles.throwaway_default).toBe(false);
+  });
+
   it('agents.multi_agent defaults to off and is scaffolded off', () => {
     expect(HARDCODED_DEFAULTS.agents.multi_agent).toBe(false);
     expect(SCAFFOLD_DEFAULTS.agents.multi_agent).toBe(false);

@@ -41,6 +41,7 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 ## Unreleased
 
+- feat: **`connect` takes `throwaway: true`.** SuperSurf starts a fresh temporary managed profile (`tmp-<hex>`) and deletes all its data when the last session on it ends. New config leaf `profiles.throwaway_default` (env `SUPERSURF_THROWAWAY_DEFAULT`, default `false`) makes a `connect` with no `profile` throwaway.
 - feat: **The Claude Code plugin now installs the whole tool, not only the skills.** It bundles the MCP server, pinned to the exact release (`npx supersurf-mcp@<version>`), which brings the daemon and the engine with it; `version.bump` moves the pin. `install.sh` now registers SuperSurf by installing the plugin and runs `claude mcp add` only when the plugin cannot be installed or with `--latest`. When an older `supersurf` MCP registration is also present, it prints the command to remove it, so Claude Code does not run two servers. The `doctor` skill now covers `Extension: not connected`.
 
 ## 4.2.1 — 2026-12-11

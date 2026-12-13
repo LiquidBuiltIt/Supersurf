@@ -39,6 +39,12 @@ describe('shimConfigInputs', () => {
     expect(i.file).toEqual({});
   });
 
+  it('passes SUPERSURF_THROWAWAY_DEFAULT through to the session config', () => {
+    const i = shimConfigInputs({ env: { SUPERSURF_THROWAWAY_DEFAULT: '1' } }, base);
+    expect(i.env.profiles).toEqual({ throwaway_default: true });
+    expect(configServiceFrom(i).get().profiles.throwaway_default).toBe(true);
+  });
+
   it('ignores non-string env values', () => {
     expect(shimConfigInputs({ env: { SUPERSURF_DEBUG: 1 as any } }, base).env).toEqual({});
   });

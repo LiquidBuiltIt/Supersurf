@@ -390,6 +390,8 @@ describe('AgentSessionManager', () => {
       properties: {
         client_id: { type: 'string', description: 'Human-readable identifier for this MCP client (e.g., "my-project").' },
         profile: { type: 'string', description: 'Profile name for isolated Chromium instance, or omit for unmanaged connection to user\'s own browser.' },
+        // 4.0.0 plus the additive throwaway flag
+        throwaway: { type: 'boolean', description: 'Start a fresh temporary browser profile; all its data (cookies, storage, history) is deleted when your session ends. Cannot be combined with `profile`.' },
       },
       required: ['client_id'],
     };

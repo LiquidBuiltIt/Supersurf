@@ -157,6 +157,9 @@ export class ConfigService {
           inp.env.profiles?.chrome_path,
           inp.file.profiles?.chrome_path,
           D.profiles.chrome_path, isChromePath, warn),
+        throwaway_default: pick('profiles.throwaway_default',
+          inp.cli.profiles?.throwaway_default, inp.env.profiles?.throwaway_default,
+          inp.file.profiles?.throwaway_default, D.profiles.throwaway_default, isBool, warn),
         startup_opts: {
           disable_gpu: pick('profiles.startup_opts.disable_gpu',
             inp.cli.profiles?.startup_opts?.disable_gpu,

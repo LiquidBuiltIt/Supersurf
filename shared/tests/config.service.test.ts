@@ -179,6 +179,18 @@ describe('ConfigService', () => {
     expect(warns[0]).toContain('agents.multi_agent');
   });
 
+  it('profiles.throwaway_default merges CLI over env over file over default, and rejects non-booleans', () => {
+    const warns: string[] = [];
+    const build = (inp: any) => new ConfigService({ cli: {}, env: {}, file: {}, ...inp, onWarn: (m: string) => warns.push(m) });
+    expect(build({}).get().profiles.throwaway_default).toBe(false);
+    expect(build({ file: { profiles: { throwaway_default: true } } }).get().profiles.throwaway_default).toBe(true);
+    expect(build({ file: { profiles: { throwaway_default: false } }, env: { profiles: { throwaway_default: true } } }).get().profiles.throwaway_default).toBe(true);
+    expect(build({ env: { profiles: { throwaway_default: false } }, cli: { profiles: { throwaway_default: true } } }).get().profiles.throwaway_default).toBe(true);
+    expect(warns).toEqual([]);
+    expect(build({ file: { profiles: { throwaway_default: 'yes' as any } } }).get().profiles.throwaway_default).toBe(false);
+    expect(warns[0]).toContain('profiles.throwaway_default');
+  });
+
   it('server.legacy merges CLI over env over file over default, and rejects non-booleans', () => {
     const warns: string[] = [];
     const build = (inp: any) => new ConfigService({ cli: {}, env: {}, file: {}, ...inp, onWarn: (m: string) => warns.push(m) });

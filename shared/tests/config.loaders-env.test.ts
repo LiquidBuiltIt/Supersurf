@@ -108,6 +108,13 @@ describe('loadEnvConfig', () => {
     expect(loadEnvConfig({ SUPERSURF_MULTI_AGENT: '0' }).config.agents?.multi_agent).toBeUndefined();
   });
 
+  it('SUPERSURF_THROWAWAY_DEFAULT=1 turns profiles.throwaway_default on; absent or falsy leaves it untouched', () => {
+    expect(loadEnvConfig({ SUPERSURF_THROWAWAY_DEFAULT: '1' }).config.profiles?.throwaway_default).toBe(true);
+    expect(loadEnvConfig({ SUPERSURF_THROWAWAY_DEFAULT: 'true' }).config.profiles?.throwaway_default).toBe(true);
+    expect(loadEnvConfig({ SUPERSURF_THROWAWAY_DEFAULT: '0' }).config.profiles?.throwaway_default).toBeUndefined();
+    expect(loadEnvConfig({}).config.profiles).toBeUndefined();
+  });
+
   it('SUPERSURF_DISABLE_LEGACY_SERVER=1 sets server.legacy to false; absent or falsy leaves it untouched; keeps multi_agent', () => {
     expect(loadEnvConfig({ SUPERSURF_DISABLE_LEGACY_SERVER: '1' }).config.server?.legacy).toBe(false);
     expect(loadEnvConfig({ SUPERSURF_DISABLE_LEGACY_SERVER: 'on' }).config.server?.legacy).toBe(false);

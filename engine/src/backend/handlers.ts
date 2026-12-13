@@ -138,6 +138,23 @@ export async function onConnect(
     };
   }
 
+  if (args.throwaway !== undefined && typeof args.throwaway !== 'boolean') {
+    const msg = '`throwaway` must be true or false.';
+    if (options.rawResult) return { success: false, error: 'throwaway_not_boolean', message: msg };
+    return { content: [{ type: 'text', text: `### Invalid parameters\n\n${msg}` }], isError: true };
+  }
+  if (args.profile && args.throwaway === true) {
+    const msg = 'Pass `profile` or `throwaway`, not both.';
+    if (options.rawResult) return { success: false, error: 'profile_and_throwaway', message: msg };
+    return { content: [{ type: 'text', text: `### Invalid parameters\n\n${msg}` }], isError: true };
+  }
+  // An explicit `throwaway` wins; otherwise a profile-less connect follows the config default.
+  const throwaway =
+    !args.profile &&
+    (typeof args.throwaway === 'boolean'
+      ? args.throwaway
+      : mgr.config.configService?.get().profiles.throwaway_default === true);
+
   if (mgr.state !== 'passive') {
     if (options.rawResult) {
       return {
@@ -200,12 +217,12 @@ export async function onConnect(
     // binding exists, so its `extensionVersionError` can only describe the
     // UNMANAGED slot — refusing a `connect profile='work'` because the user's
     // everyday Chrome is out of date would blame a browser this session never
-    // touches. A managed connect is already covered: `profiles.connect` below
+    // touches. A managed or throwaway connect is already covered: `profiles.connect` below
     // fast-fails with the message scoped to that profile. And `extensionConnected`
     // reports the unmanaged slot too, so a stale second extension that poisoned
     // the slot must not refuse a session a healthy one is still serving.
     const extensionVersionError = client.extensionVersionError;
-    if (extensionVersionError && !args.profile && !client.extensionConnected) {
+    if (extensionVersionError && !args.profile && !throwaway && !client.extensionConnected) {
       await client.stop().catch(() => {});
       mgr.state = 'passive';
       // The generic catch-all records this; an early return has to do it too, or
@@ -239,6 +256,11 @@ export async function onConnect(
       mgr.profile = args.profile;
       // profiles.connect resolves only when the matchmaker has a live
       // extension connection for this profile slot.
+      mgr.extensionConnected = true;
+    } else if (throwaway) {
+      log('Connecting to a throwaway profile');
+      const res = (await client.sendCmd('profiles.connect', { throwaway: true }, 50000)) as { profile: string };
+      mgr.profile = res.profile;
       mgr.extensionConnected = true;
     }
 
@@ -275,6 +297,7 @@ export async function onConnect(
         browser: mgr.connectedBrowserName,
         [idKey]: mgr.clientId,
         port,
+        ...(throwaway ? { profile: mgr.profile, throwaway: true } : {}),
       };
     }
 
@@ -287,7 +310,9 @@ export async function onConnect(
             (mgr.config.showUpgradeNotice ? `${UPGRADE_NOTICE_MESSAGE}\n\n` : '') +
             `### Connected to Service\n\n` +
             `**State:** ${mgr.extensionConnected ? 'Active' : 'Active — no extension connected'}\n` +
-            `**Browser:** ${mgr.connectedBrowserName}\n\n` +
+            `**Browser:** ${mgr.connectedBrowserName}\n` +
+            (throwaway ? `**Profile:** ${mgr.profile} (throwaway — deleted on disconnect)\n` : '') +
+            `\n` +
             (mgr.extensionConnected
               ? ''
               : `⚠️ **No extension connected** — browser tools will fail. Open the SuperSurf popup and click "Enable", or reconnect with \`profile:'<name>'\` to spawn a managed browser.\n\n`) +
