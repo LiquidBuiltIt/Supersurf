@@ -8,8 +8,10 @@ import { listenTcpEndpoint } from '../platform/endpoint';
 // The token file relies on the inherited ACL of the user profile (Windows ignores mode 0600).
 describe.skipIf(process.platform !== 'win32')('token file ACL (Windows)', () => {
   it('os.tmpdir() is inside USERPROFILE, so a throwaway home inherits the profile ACL (F7)', () => {
-    const profile = path.resolve(process.env.USERPROFILE ?? os.homedir()).toLowerCase();
-    expect(path.resolve(os.tmpdir()).toLowerCase().startsWith(profile + path.sep)).toBe(true);
+    // realpath.native expands 8.3 short names (RUNNER~1) that os.tmpdir() returns on hosted runners.
+    const real = (p: string) => fs.realpathSync.native(p).toLowerCase();
+    const profile = real(process.env.USERPROFILE ?? os.homedir());
+    expect(real(os.tmpdir()).startsWith(profile + path.sep)).toBe(true);
   });
 
   it('the endpoint file grants the current user and no broad group', async () => {
