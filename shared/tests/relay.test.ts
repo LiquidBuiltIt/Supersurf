@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { npmPackage, hostTarget } from '../platform/targets';
 import { validPort, findShimBinary, shimArgs, execReplace, readRelaySwitch, probeShim } from '../relay';
 
 let dir: string;
@@ -45,11 +46,47 @@ describe('findShimBinary', () => {
     try { return fn(); } finally { Object.defineProperty(process, 'platform', p); Object.defineProperty(process, 'arch', a); }
   }
 
+  // <root>/node_modules/supersurf-mcp-<platform>-<arch>/bin/supersurf-server: the per-platform optional package.
+  function platformBin(root: string, mode = 0o755): string {
+    const pkg = path.join(root, 'node_modules', npmPackage(hostTarget()!));
+    fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: npmPackage(hostTarget()!), version: '1.0.0' }));
+    const b = path.join(pkg, 'bin', 'supersurf-server');
+    fs.writeFileSync(b, '', { mode });
+    fs.chmodSync(b, mode);
+    return b;
+  }
+
   it('returns null with no env and no root', () => {
     expect(findShimBinary()).toBeNull();
   });
 
   it.skipIf(!supported)('finds <root>/bin/<goos>-<goarch>/supersurf-server', () => {
+    const bin = rootBin(dir);
+    expect(findShimBinary(dir)).toBe(bin);
+  });
+
+  it.skipIf(!supported)('finds the per-platform package under <root>/node_modules', () => {
+    expect(findShimBinary(dir)).toBeNull();
+    const bin = platformBin(dir);
+    expect(findShimBinary(dir)).toBe(bin);
+  });
+
+  it.skipIf(!supported)('finds the per-platform package hoisted above <root>', () => {
+    const bin = platformBin(dir);
+    const root = path.join(dir, 'node_modules', 'supersurf-mcp');
+    fs.mkdirSync(root, { recursive: true });
+    expect(findShimBinary(root)).toBe(bin);
+  });
+
+  it.skipIf(!supported)('prefers the platform package over <root>/bin/<goos>-<goarch>', () => {
+    rootBin(dir);
+    const bin = platformBin(dir);
+    expect(findShimBinary(dir)).toBe(bin);
+  });
+
+  it.skipIf(!supported)('falls to <root>/bin/<goos>-<goarch> when the platform package holds no executable', () => {
+    platformBin(dir, 0o644);
     const bin = rootBin(dir);
     expect(findShimBinary(dir)).toBe(bin);
   });
@@ -96,6 +133,7 @@ describe('findShimBinary', () => {
 
   it.skipIf(!supported)('an unsupported platform or arch has no root candidate', () => {
     rootBin(dir);
+    platformBin(dir);
     expect(withPlatform('win32', 'x64', () => findShimBinary(dir))).toBeNull();
     expect(withPlatform('linux', 'ia32', () => findShimBinary(dir))).toBeNull();
   });
