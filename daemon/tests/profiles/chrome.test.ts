@@ -371,9 +371,14 @@ describe('spawnChromium display env and log', () => {
 describe('discoverDisplayEnv', () => {
   const home = '/home/u';
   const base = { XDG_RUNTIME_DIR: '/run/user/1000' } as NodeJS.ProcessEnv;
+  // discoverDisplayEnv builds paths with path.join; on Windows they use backslashes, so compare and report in POSIX form.
+  const posix = (p: string) => p.replace(/\\/g, '/');
+  const discover = (...args: Parameters<typeof discoverDisplayEnv>) =>
+    Object.fromEntries(Object.entries(discoverDisplayEnv(...args)).map(([k, v]) => [k, posix(v)]));
   const io = (files: string[], x11: string[] = []) => ({
-    existsSync: (p: string) => files.includes(p),
+    existsSync: (p: string) => files.includes(posix(p)),
     readdirSync: (p: string) => {
+      p = posix(p);
       if (p === '/tmp/.X11-unix') return x11;
       if (p === '/run/user/1000') return files.filter((f) => f.startsWith('/run/user/1000/')).map((f) => path.basename(f));
       throw new Error('ENOENT');
@@ -381,43 +386,43 @@ describe('discoverDisplayEnv', () => {
   });
 
   it('does nothing off Linux', () => {
-    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0']), 'darwin', home)).toEqual({});
+    expect(discover(base, io(['/run/user/1000/wayland-0']), 'darwin', home)).toEqual({});
   });
 
   it('does nothing when DISPLAY or WAYLAND_DISPLAY is set', () => {
     const i = io(['/run/user/1000/wayland-0'], ['X0']);
-    expect(discoverDisplayEnv({ ...base, DISPLAY: ':3' }, i, 'linux', home)).toEqual({});
-    expect(discoverDisplayEnv({ ...base, WAYLAND_DISPLAY: 'wayland-1' }, i, 'linux', home)).toEqual({});
+    expect(discover({ ...base, DISPLAY: ':3' }, i, 'linux', home)).toEqual({});
+    expect(discover({ ...base, WAYLAND_DISPLAY: 'wayland-1' }, i, 'linux', home)).toEqual({});
   });
 
   it('treats an empty DISPLAY as unset', () => {
-    expect(discoverDisplayEnv({ ...base, DISPLAY: '' }, io([], ['X0']), 'linux', home)).toMatchObject({ DISPLAY: ':0' });
+    expect(discover({ ...base, DISPLAY: '' }, io([], ['X0']), 'linux', home)).toMatchObject({ DISPLAY: ':0' });
   });
 
   it('prefers the Wayland socket', () => {
-    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0'], ['X0']), 'linux', home))
+    expect(discover(base, io(['/run/user/1000/wayland-0'], ['X0']), 'linux', home))
       .toEqual({ WAYLAND_DISPLAY: 'wayland-0' });
   });
 
   it('picks the lowest X socket numerically and adds ~/.Xauthority when it exists', () => {
-    expect(discoverDisplayEnv(base, io(['/home/u/.Xauthority'], ['X10', 'X2', 'junk', 'X1']), 'linux', home))
+    expect(discover(base, io(['/home/u/.Xauthority'], ['X10', 'X2', 'junk', 'X1']), 'linux', home))
       .toEqual({ DISPLAY: ':1', XAUTHORITY: '/home/u/.Xauthority' });
   });
 
   it('adds no XAUTHORITY when none exists, and never replaces a set one', () => {
-    expect(discoverDisplayEnv(base, io([], ['X0']), 'linux', home)).toEqual({ DISPLAY: ':0' });
-    expect(discoverDisplayEnv({ ...base, XAUTHORITY: '/x/auth' }, io(['/home/u/.Xauthority'], ['X0']), 'linux', home))
+    expect(discover(base, io([], ['X0']), 'linux', home)).toEqual({ DISPLAY: ':0' });
+    expect(discover({ ...base, XAUTHORITY: '/x/auth' }, io(['/home/u/.Xauthority'], ['X0']), 'linux', home))
       .toEqual({ DISPLAY: ':0' });
   });
 
   it('falls back to the GDM Xwayland auth file under XDG_RUNTIME_DIR', () => {
     const f = '/run/user/1000/.mutter-Xwaylandauth.ABC123';
-    expect(discoverDisplayEnv(base, io([f], ['X0']), 'linux', home))
+    expect(discover(base, io([f], ['X0']), 'linux', home))
       .toEqual({ DISPLAY: ':0', XAUTHORITY: f });
   });
 
   it('finds nothing without a socket', () => {
-    expect(discoverDisplayEnv(base, io([]), 'linux', home)).toEqual({});
+    expect(discover(base, io([]), 'linux', home)).toEqual({});
   });
 });
 
