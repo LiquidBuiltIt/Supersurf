@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { childEnv } from 'shared';
 import {
   runPlaybookScript,
   validateParams,
@@ -109,6 +110,23 @@ describe('validateParams', () => {
 
   it('accepts anything when meta declares no params', () => {
     expect(validateParams({}, META)).toBeNull();
+  });
+});
+
+describe('childEnv', () => {
+  const env = { SystemRoot: 'C:\\Windows', HOME: '/h', PATH: '/bin', SECRET_TOKEN: 'x' };
+
+  it('is empty on POSIX platforms', () => {
+    expect(childEnv('linux', env)).toEqual({});
+    expect(childEnv('darwin', env)).toEqual({});
+  });
+
+  it('is SystemRoot only on win32', () => {
+    expect(childEnv('win32', env)).toEqual({ SystemRoot: 'C:\\Windows' });
+  });
+
+  it('is empty on win32 when SystemRoot is unset', () => {
+    expect(childEnv('win32', { PATH: 'x' })).toEqual({});
   });
 });
 
