@@ -82,4 +82,25 @@ describe('pullExtension cache replacement', () => {
     await expect(pullExtension('v4.1.0')).rejects.toThrow();
     expect(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8')).toBe('{"version":"4.0.0"}');
   });
+
+  it('defers the swap and keeps the old cache when a running browser holds the directory', async () => {
+    served.tarball = makeTarball(home, { 'extension/manifest.json': '{"version":"4.1.0"}' });
+    const real = fs.renameSync;
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    });
+    const logs: string[] = [];
+    (global as any).DAEMON_LOGGER = { log: (...a: unknown[]) => logs.push(a.join(' ')) };
+    try {
+      const { pullExtension } = await import('../../src/profiles/extension-source');
+      await expect(pullExtension('v4.1.0')).resolves.toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      delete (global as any).DAEMON_LOGGER;
+    }
+    expect(real).toBe(fs.renameSync);
+    expect(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8')).toBe('{"version":"4.0.0"}');
+    expect(fs.readdirSync(path.join(home, '.supersurf'))).toEqual(['extension']);
+    expect(logs.join('\n')).toContain('extension update deferred');
+  });
 });

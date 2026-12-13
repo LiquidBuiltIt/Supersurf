@@ -13,9 +13,8 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import https from 'https';
-import { execFileSync } from 'child_process';
 import type { FileLogger } from 'shared';
-import { devSource } from 'shared';
+import { devSource, extractTarGz } from 'shared';
 
 const SUPERSURF_DIR = path.join(os.homedir(), '.supersurf');
 const EXTENSION_DIR = path.join(SUPERSURF_DIR, 'extension');
@@ -167,7 +166,7 @@ export async function pullExtension(tag?: string): Promise<void> {
     debugLog('Tarball downloaded, extracting...');
 
     // Whole archive, no member pattern: GNU tar does not glob members without --wildcards.
-    execFileSync('tar', ['xzf', tarballPath, '-C', stagingDir], { stdio: 'pipe' });
+    extractTarGz(tarballPath, stagingDir);
 
     const tops = fs.readdirSync(stagingDir);
     const invalid = () => new Error('Extension tarball has no valid extension/manifest.json');
@@ -183,7 +182,17 @@ export async function pullExtension(tag?: string): Promise<void> {
     if (!valid) throw invalid();
 
     const hadOld = fs.existsSync(EXTENSION_DIR);
-    if (hadOld) fs.renameSync(EXTENSION_DIR, backupDir);
+    if (hadOld) {
+      try {
+        fs.renameSync(EXTENSION_DIR, backupDir);
+      } catch (err) {
+        // Windows: a running browser holds files in the dir. Keep the old one; the next start retries.
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw err;
+        debugLog(`extension update deferred: ${EXTENSION_DIR} is in use by a running browser`);
+        return;
+      }
+    }
     try {
       fs.renameSync(staged, EXTENSION_DIR);
     } catch (err) {
