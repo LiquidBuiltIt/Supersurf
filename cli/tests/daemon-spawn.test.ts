@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { npxCommand } from 'shared';
 import { VERSION } from '../src/version';
 
 /**
@@ -89,7 +90,7 @@ describe('ensureDaemon', () => {
   it('does not throw on a clean exit, and pins the spawned target to VERSION, never @latest', async () => {
     const { ensureDaemon } = await import('../src/daemon-spawn');
     await expect(ensureDaemon(5555)).resolves.toBeUndefined();
-    expect(spawned[0].cmd).toBe('npx');
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
     expect(spawned[0].args).toContain(`supersurf-daemon@${VERSION}`);
     expect(spawned[0].args.join(' ')).not.toContain('@latest');
   });
@@ -196,7 +197,7 @@ describe('ensureDaemon', () => {
   });
 
   describe('server.legacy', () => {
-    const legacy = () => spawned.filter((c) => c.cmd === 'npx' || c.cmd === 'node');
+    const legacy = () => spawned.filter((c) => c.cmd === npxCommand().cmd || c.cmd === 'node');
     const ensures = () => spawned.filter((c) => c.cmd === shimBin && c.args[0] === 'ensure');
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {

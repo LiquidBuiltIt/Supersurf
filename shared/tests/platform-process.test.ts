@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import { existsSync } from 'fs';
-import { stopProcess, isZombie, processArgv, canInspectProcesses } from '../platform/process';
+import { stopProcess, isZombie, processArgv, canInspectProcesses, npxCommand } from '../platform/process';
 
 const HAS_PROC = existsSync('/proc/self');
 const NO_SUCH_PID = 0x7ffffffe;
@@ -66,4 +66,18 @@ describe('processArgv', () => {
 
 it('canInspectProcesses is true exactly when /proc exists', () => {
   expect(canInspectProcesses()).toBe(HAS_PROC);
+});
+
+describe('npxCommand', () => {
+  it.skipIf(process.platform === 'win32')('is plain npx on POSIX', () => {
+    expect(npxCommand()).toEqual({ cmd: 'npx', pre: [] });
+  });
+
+  it.skipIf(process.platform !== 'win32')('runs npx-cli.js under node.exe on Windows', () => {
+    const { cmd, pre } = npxCommand();
+    expect(existsSync(cmd)).toBe(true);
+    expect(pre).toHaveLength(1);
+    expect(existsSync(pre[0])).toBe(true);
+    console.log(`[F9] npx-cli.js at ${pre[0]}`);
+  });
 });

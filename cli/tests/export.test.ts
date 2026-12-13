@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { zipFiles } from 'shared';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -101,5 +103,28 @@ describe('runExportProgram', () => {
 
     expect(code).toBe(1);
     expect(stderr.mock.calls.join('')).toContain("'zip' CLI was not found");
+  });
+});
+
+describe('zipFiles on the host OS', () => {
+  it('writes a zip whose entries are the basenames', () => {
+    const dir = mkTmp();
+    const a = path.join(dir, 'metrics-a.ndjson');
+    const sub = path.join(dir, 'sub');
+    fs.mkdirSync(sub);
+    const b = path.join(sub, 'audit-b.ndjson');
+    fs.writeFileSync(a, '{}');
+    fs.writeFileSync(b, '{}');
+    const out = path.join(dir, 'out.zip');
+
+    zipFiles(out, [a, b]);
+
+    const win = process.platform === 'win32';
+    const listing = win
+      ? execFileSync('tar.exe', ['-tf', out], { encoding: 'utf8' })
+      : execFileSync('unzip', ['-l', out], { encoding: 'utf8' });
+    expect(listing).toContain('metrics-a.ndjson');
+    expect(listing).toContain('audit-b.ndjson');
+    expect(listing).not.toContain('sub');
   });
 });
