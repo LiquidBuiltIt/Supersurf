@@ -26,18 +26,24 @@ const OUT_OF_JAIL_ERROR =
  *   silently rewritten.
  *
  * @param userPath - Raw path string from agent input
+ * @param pathImpl - Path flavor; tests pass `path.win32` / `path.posix`
+ * @param home - Jail root; tests inject one
  * @returns Resolved absolute path guaranteed to be within $HOME
  * @throws Error if the path resolves outside $HOME
  */
-export function sandboxPath(userPath: string): string {
-  const home = os.homedir();
+export function sandboxPath(
+  userPath: string,
+  pathImpl: path.PlatformPath = path,
+  home: string = os.homedir(),
+): string {
+  const resolved = pathImpl.isAbsolute(userPath)
+    ? pathImpl.resolve(userPath)
+    : pathImpl.resolve(home, userPath);
 
-  const resolved = path.isAbsolute(userPath)
-    ? path.resolve(userPath)
-    : path.resolve(home, userPath);
-
-  // Ensure the resolved path is within $HOME
-  if (!resolved.startsWith(home + path.sep) && resolved !== home) {
+  // Ensure the resolved path is within $HOME. `relative` ignores case on win32
+  // and returns an absolute path across drives.
+  const rel = pathImpl.relative(home, resolved);
+  if (rel === '..' || rel.startsWith('..' + pathImpl.sep) || pathImpl.isAbsolute(rel)) {
     throw new Error(OUT_OF_JAIL_ERROR);
   }
 

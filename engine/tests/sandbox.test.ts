@@ -52,4 +52,43 @@ describe('sandboxPath', () => {
     const result = sandboxPath(path.join(home, 'a', '..', 'b'));
     expect(result).toBe(path.resolve(home, 'b'));
   });
+
+  describe('injected path implementation', () => {
+    const msg = /Path must be inside your home directory/;
+    const win = (p: string) => sandboxPath(p, path.win32, 'c:\\users\\a');
+    const posix = (p: string) => sandboxPath(p, path.posix, '/home/a');
+
+    it('win32: matches case-insensitively', () => {
+      expect(win('C:\\Users\\A\\x')).toBe('C:\\Users\\A\\x');
+    });
+    it('win32: another drive is outside', () => {
+      expect(() => win('D:\\x')).toThrow(msg);
+    });
+    it('win32: a sibling sharing the prefix is outside', () => {
+      expect(() => win('C:\\Users\\AB')).toThrow(msg);
+    });
+    it('win32: `..` escape is refused', () => {
+      expect(() => win('..\\..\\Windows')).toThrow(msg);
+    });
+    it('win32: home itself is inside', () => {
+      expect(win('c:\\users\\a')).toBe('c:\\users\\a');
+    });
+    it('win32: a relative path resolves under home', () => {
+      expect(win('Desktop\\f.png')).toBe('c:\\users\\a\\Desktop\\f.png');
+    });
+    it('posix: a sibling sharing the prefix is outside', () => {
+      expect(() => posix('/home/a2')).toThrow(msg);
+    });
+    it('posix: case differences stay outside', () => {
+      expect(() => posix('/HOME/a/x')).toThrow(msg);
+    });
+    it('posix: `..` and absolute escapes are refused', () => {
+      expect(() => posix('../b')).toThrow(msg);
+      expect(() => posix('/etc/passwd')).toThrow(msg);
+    });
+    it('posix: home and a name starting with dots are inside', () => {
+      expect(posix('/home/a')).toBe('/home/a');
+      expect(posix('..foo')).toBe('/home/a/..foo');
+    });
+  });
 });
