@@ -466,6 +466,7 @@ describe('CHROMIUM_LOOKUP', () => {
     expect(row.paths({})).toEqual([]);
     expect(row.lookupCmd).toBe('where');
     expect(row.names).toEqual(['chromium', 'chrome']);
+    expect(row.lookupPrefix).toBe('$PATH:');
     expect(JSON.stringify([row.paths({ LOCALAPPDATA: 'L' }), row.names])).not.toMatch(/msedge/i);
   });
 });
@@ -487,10 +488,19 @@ describe('PATH lookup output', () => {
       return 'C:\\first\\chrome.exe\r\nC:\\second\\chrome.exe\r\n';
     };
     expect(findChromiumBinary()).toBe('C:\\first\\chrome.exe');
-    expect(calls[0][0]).toBe('where chromium');
+    expect(calls[0][0]).toBe('where $PATH:chromium');
     expect(calls[0][1].windowsHide).toBe(true);
     // the second line must not be a candidate: with the first dropped as Snap, nothing is left
     vi.spyOn(fs, 'realpathSync').mockImplementation((p) => (String(p).includes('first') ? '/snap/x' : String(p)) as any);
+    expect(findChromiumBinary()).toBeNull();
+  });
+
+  it('skips a PATHEXT .cmd match and returns the first .exe', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+    execSyncFake = () => 'C:\\bin\\chromium.cmd\r\nC:\\real\\chromium.exe\r\n';
+    expect(findChromiumBinary()).toBe('C:\\real\\chromium.exe');
+    execSyncFake = () => 'C:\\bin\\chromium.cmd\r\n';
     expect(findChromiumBinary()).toBeNull();
   });
 });
