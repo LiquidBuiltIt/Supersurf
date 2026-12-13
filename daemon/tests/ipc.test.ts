@@ -1652,6 +1652,101 @@ describe('IPCServer', () => {
       expect(profileRegistry.getRunningPid('dev')).toBe(999999); // untouched
     });
 
+    it('profiles.connect throwaway creates a flagged tmp profile and binds the session to it', async () => {
+      await ipc.start();
+      vi.spyOn(ipc as any, 'spawnProfile').mockResolvedValue(undefined);
+      (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue(null);
+      (bridge as any).matchmaker.requestMatch.mockImplementation(async (p: string) => ({ profile: p, browser: 'Chromium' }));
+      vi.spyOn(profileRegistry, 'isRunning').mockReturnValue(true);
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-1' });
+      await readLine(client);
+      writeLine(client, { jsonrpc: '2.0', id: 't1', method: 'profiles.connect', params: { throwaway: true } });
+      const res = await readLine(client);
+
+      expect(res.result.success).toBe(true);
+      expect(res.result.throwaway).toBe(true);
+      expect(res.result.profile).toMatch(/^tmp-[0-9a-f]{8}$/);
+      expect(profileRegistry.isThrowaway(res.result.profile)).toBe(true);
+      expect(sessions.getProfileId('tw-1')).toBe(res.result.profile);
+      client.end();
+    });
+
+    it('profiles.connect refuses profile and throwaway together', async () => {
+      await ipc.start();
+      profileRegistry.create('dev');
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-2' });
+      await readLine(client);
+      writeLine(client, { jsonrpc: '2.0', id: 't2', method: 'profiles.connect', params: { profile: 'dev', throwaway: true } });
+      const res = await readLine(client);
+      expect(res.error.message).toContain('not both');
+      client.end();
+    });
+
+    it('a failed throwaway connect deletes the profile it created', async () => {
+      await ipc.start();
+      vi.spyOn(ipc as any, 'spawnProfile').mockRejectedValue(new Error('no display found'));
+      (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue(null);
+      const before = profileRegistry.list().length;
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-3' });
+      await readLine(client);
+      writeLine(client, { jsonrpc: '2.0', id: 't3', method: 'profiles.connect', params: { throwaway: true } });
+      const res = await readLine(client);
+      expect(res.error.message).toContain('no display found');
+      expect(profileRegistry.list().length).toBe(before);
+      client.end();
+    });
+
+    it('closing the last session on a throwaway profile kills its browser even with keep-browser on, then deletes the profile', async () => {
+      await ipc.start();
+      const { name } = profileRegistry.createThrowaway();
+      profileRegistry.setRunningPid(name, 999999999, 'daemon'); // certainly not alive, avoids a real kill
+      (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue({ profile: name, keepBrowserOnSessionEnd: true });
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-4' });
+      await readLine(client);
+      sessions.setProfileId('tw-4', name);
+      client.end();
+
+      await vi.waitFor(() => expect(profileRegistry.exists(name)).toBe(false), { timeout: 3000 });
+      expect(profileRegistry.getRunningPid(name)).toBeNull();
+    });
+
+    it('closing one of two sessions on a throwaway profile keeps the profile', async () => {
+      await ipc.start();
+      const { name } = profileRegistry.createThrowaway();
+      const a = await connectToSocket(sockPath);
+      writeLine(a, { type: 'session_register', sessionId: 'tw-5a' });
+      await readLine(a);
+      const b = await connectToSocket(sockPath);
+      writeLine(b, { type: 'session_register', sessionId: 'tw-5b' });
+      await readLine(b);
+      sessions.setProfileId('tw-5a', name);
+      sessions.setProfileId('tw-5b', name);
+      a.end();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(profileRegistry.exists(name)).toBe(true);
+      b.end();
+      await vi.waitFor(() => expect(profileRegistry.exists(name)).toBe(false), { timeout: 3000 });
+    });
+
+    it('closing the last session on a normal profile never deletes it', async () => {
+      await ipc.start();
+      profileRegistry.create('tmp-0badf00d');
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-6' });
+      await readLine(client);
+      sessions.setProfileId('tw-6', 'tmp-0badf00d');
+      client.end();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(profileRegistry.exists('tmp-0badf00d')).toBe(true);
+    });
+
     it('kills (clears) a daemon-owned Chromium when keepBrowserOnSessionEnd is false', async () => {
       await ipc.start();
       profileRegistry.create('dev');

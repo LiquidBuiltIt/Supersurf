@@ -20,7 +20,7 @@
 import type net from 'net';
 import crypto from 'crypto';
 import type { FileLogger } from 'shared';
-import { daemonCommand, stopProcess, listenEndpoint } from 'shared';
+import { daemonCommand, stopProcess, listenEndpoint, isProcessAlive } from 'shared';
 import type { ExtensionBridge } from './extension-bridge';
 import type { SessionRegistry } from './session';
 import type { SessionSink } from './types';
@@ -478,10 +478,12 @@ export class IPCServer implements SessionHost {
       if (remaining.length === 0) {
         const pid = this.profileRegistry.getRunningPid(profileId);
         const extConn = this.bridge.matchmaker.getConnectionForProfile(profileId);
+        const throwaway = this.profileRegistry.isThrowaway(profileId);
+        const keep = !throwaway && shouldKeepBrowserOnSessionEnd(extConn);
         if (
           pid &&
           !this.profileRegistry.isUserOwned(profileId) &&
-          !shouldKeepBrowserOnSessionEnd(extConn)
+          !keep
         ) {
           debugLog(`Last session for profile "${profileId}" disconnected — killing Chromium (pid ${pid})`);
           try {
@@ -489,9 +491,10 @@ export class IPCServer implements SessionHost {
             appendPidLog({ action: 'kill', profile: profileId, pid, ts: new Date().toISOString() });
           } catch {}
           this.profileRegistry.clearRunningPid(profileId);
-        } else if (pid && shouldKeepBrowserOnSessionEnd(extConn)) {
+        } else if (pid && keep) {
           debugLog(`Last session for profile "${profileId}" disconnected — keeping Chromium (pid ${pid})`);
         }
+        if (throwaway) this.removeThrowaway(profileId, pid);
       }
     } else {
       this.bridge.sendCmd('sessionDisconnect', { sessionId, closeTabIds }, 5000).catch(() => {});
@@ -649,61 +652,73 @@ export class IPCServer implements SessionHost {
         return { success: true, profile: config };
       }
       case 'profiles.connect': {
-        const profile = params.profile as string;
+        if (params.throwaway === true && params.profile) {
+          throw new Error('Pass `profile` or `throwaway`, not both.');
+        }
+        const throwaway = params.throwaway === true;
+        const profile = throwaway ? this.profileRegistry.createThrowaway().name : (params.profile as string);
         if (!profile) throw new Error('Profile name is required');
         if (!this.profileRegistry.exists(profile)) {
           throw new Error(`Profile '${profile}' not found. Use profile_create first.`);
         }
+        try {
+          const matchmaker = this.bridge.matchmaker;
+          const registry = this.profileRegistry;
 
-        const matchmaker = this.bridge.matchmaker;
-        const registry = this.profileRegistry;
+          // Spawn Chromium only if it isn't running AND no live extension
+          // connection exists for this profile. A CLI-launched (user-owned)
+          // browser is unknown to registry.runningPids but present in the
+          // matchmaker pool — without the pool check we'd double-spawn onto
+          // the same --user-data-dir. Pool check first: it's side-effect-free,
+          // whereas registry.isRunning() self-heals (clears the pid) on a dead
+          // process, which would erase ownership tracking for a still-pooled
+          // (but registry-untracked) user-launched browser.
+          const didSpawn = !matchmaker.getConnectionForProfile(profile) && !registry.isRunning(profile);
+          if (didSpawn) {
+            await this.spawnProfile(profile, 'daemon');
+          }
 
-        // Spawn Chromium only if it isn't running AND no live extension
-        // connection exists for this profile. A CLI-launched (user-owned)
-        // browser is unknown to registry.runningPids but present in the
-        // matchmaker pool — without the pool check we'd double-spawn onto
-        // the same --user-data-dir. Pool check first: it's side-effect-free,
-        // whereas registry.isRunning() self-heals (clears the pid) on a dead
-        // process, which would erase ownership tracking for a still-pooled
-        // (but registry-untracked) user-launched browser.
-        const didSpawn = !matchmaker.getConnectionForProfile(profile) && !registry.isRunning(profile);
-        if (didSpawn) {
-          await this.spawnProfile(profile, 'daemon');
-        }
+          // Wait for matching extension connection. When this request performed
+          // the spawn, watch the Chromium PID and fail within ~1s of its death
+          // instead of burning the full match window.
+          debugLog(`Waiting for extension match for profile "${profile}"...`);
+          const conn = await this.awaitMatchWithDeathWatch(profile, didSpawn, 45000);
 
-        // Wait for matching extension connection. When this request performed
-        // the spawn, watch the Chromium PID and fail within ~1s of its death
-        // instead of burning the full match window.
-        debugLog(`Waiting for extension match for profile "${profile}"...`);
-        const conn = await this.awaitMatchWithDeathWatch(profile, didSpawn, 45000);
+          // Mark initialized if first launch succeeded
+          if (!registry.isInitialized(profile)) {
+            registry.markInitialized(profile);
+          }
 
-        // Mark initialized if first launch succeeded
-        if (!registry.isInitialized(profile)) {
-          registry.markInitialized(profile);
-        }
+          // Bind session to profile
+          this.sessions.setProfileId(sessionId, profile);
 
-        // Bind session to profile
-        this.sessions.setProfileId(sessionId, profile);
-
-        // Apply experiment defaults from profile config
-        const config = registry.get(profile);
-        if (config?.experiments) {
-          const expNames = Object.entries(config.experiments)
-            .filter(([, v]) => v)
-            .map(([k]) => k);
-          if (expNames.length > 0) {
-            for (const name of expNames) {
-              this.experiments.toggle(sessionId, name, true);
+          // Apply experiment defaults from profile config
+          const config = registry.get(profile);
+          if (config?.experiments) {
+            const expNames = Object.entries(config.experiments)
+              .filter(([, v]) => v)
+              .map(([k]) => k);
+            if (expNames.length > 0) {
+              for (const name of expNames) {
+                this.experiments.toggle(sessionId, name, true);
+              }
             }
           }
-        }
 
-        return {
-          success: true,
-          profile,
-          browser: conn.browser,
-          buildTimestamp: conn.buildTimestamp,
-        };
+          return {
+            success: true,
+            profile,
+            ...(throwaway ? { throwaway: true } : {}),
+            browser: conn.browser,
+            buildTimestamp: conn.buildTimestamp,
+          };
+        } catch (err) {
+          // A throwaway profile nobody got bound to would otherwise linger until the next cold start.
+          if (throwaway && this.sessions.getSessionsForProfile(profile).length === 0) {
+            this.removeThrowaway(profile);
+          }
+          throw err;
+        }
       }
       case 'profiles.launch': {
         const profile = params.profile as string;
@@ -768,6 +783,27 @@ export class IPCServer implements SessionHost {
       if (watcher) clearInterval(watcher);
       // A lost race leaves the pending match queued; its own timeout clears it.
     }) as Promise<PooledConnection>;
+  }
+
+  /**
+   * Delete a throwaway profile once its browser is gone. Polls because the
+   * kill above is a signal, and Chromium may still be writing chrome-data.
+   */
+  private removeThrowaway(profile: string, pid: number | null = null, waitedMs = 0): void {
+    if (pid && isProcessAlive(pid) && waitedMs < 10_000) {
+      setTimeout(() => this.removeThrowaway(profile, pid, waitedMs + 200), 200).unref();
+      return;
+    }
+    if (pid && isProcessAlive(pid)) {
+      try { stopProcess(pid, { force: true, tree: true }); } catch {}
+    }
+    if (this.sessions.getSessionsForProfile(profile).length > 0) return;
+    try {
+      this.profileRegistry.delete(profile, this.sessions);
+      debugLog(`Throwaway profile "${profile}" deleted`);
+    } catch (e) {
+      debugLog(`Throwaway profile "${profile}" not deleted: ${(e as Error).message}`);
+    }
   }
 
   /**

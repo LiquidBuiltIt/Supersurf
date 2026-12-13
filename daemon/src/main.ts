@@ -235,6 +235,14 @@ async function main(): Promise<void> {
       .map((e) => ({ profile: e.profile, pid: e.pid }));
   };
   if (!takeover) coldStartSweep();
+  // Throwaway profiles a crashed daemon left behind. Not on a takeover: resume may adopt their browsers.
+  if (!takeover) {
+    try {
+      profileRegistry.sweepThrowaway();
+    } catch (e) {
+      logger.log(`[Daemon] Throwaway profile sweep failed: ${(e as Error).message}`);
+    }
+  }
 
   const startupOpts = {
     disableGpu: cfg.get().profiles.startup_opts.disable_gpu,
