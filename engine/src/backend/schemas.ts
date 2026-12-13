@@ -36,6 +36,11 @@ export function getConnectionToolSchemas(multiAgent = false): ToolSchema[] {
             description:
               'Profile name for isolated Chromium instance, or omit for unmanaged connection to user\'s own browser.',
           },
+          throwaway: {
+            type: 'boolean',
+            description:
+              'Start a fresh temporary browser profile; all its data (cookies, storage, history) is deleted when your session ends. Cannot be combined with `profile`.',
+          },
         },
         required: ['username'],
       },
@@ -93,6 +98,7 @@ function getSingleSessionConnectionSchemas(): ToolSchema[] {
             description: 'Human-readable identifier for this MCP client (e.g., "my-project").',
           },
           profile: (connect.inputSchema.properties as Record<string, unknown>).profile,
+          throwaway: (connect.inputSchema.properties as Record<string, unknown>).throwaway,
         },
         required: ['client_id'],
       },
