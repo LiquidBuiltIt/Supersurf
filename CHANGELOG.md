@@ -43,7 +43,7 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 - feat: **The Claude Code plugin now installs the whole tool, not only the skills.** It bundles the MCP server, pinned to the exact release (`npx supersurf-mcp@<version>`), which brings the daemon and the engine with it; `version.bump` moves the pin. `install.sh` now registers SuperSurf by installing the plugin and runs `claude mcp add` only when the plugin cannot be installed or with `--latest`. When an older `supersurf` MCP registration is also present, it prints the command to remove it, so Claude Code does not run two servers. The `doctor` skill now covers `Extension: not connected`.
 
-- feat: **`supersurf-daemon observe` follows `daemon.log` with a Node follower instead of `tail -F`, and the extension tarball is unpacked from stdin.** `observe` prints the last 10 lines, then new lines, and restarts from the top after a rotation. A pull no longer passes a file path to `tar`, and an extension update that finds its directory in use by a running browser is deferred to the next start instead of failing. Renaming a profile whose directory is busy now says to close its browser first.
+- feat: **`npx supersurf-daemon@latest observe` follows `daemon.log` with a Node follower instead of `tail -F`, and the extension tarball is unpacked from stdin.** `observe` prints the last 10 lines, then new lines, and restarts from the top after a rotation. A pull no longer passes a file path to `tar`, and an extension update that finds its directory in use by a running browser is deferred to the next start instead of failing. Renaming a profile whose directory is busy now says to close its browser first.
 
 ## 4.2.1 — 2026-12-11
 
