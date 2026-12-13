@@ -18,9 +18,15 @@ import {
 import type { PidLogEntry } from '../../src/profiles/types';
 
 const spawnMock = vi.fn((..._args: unknown[]) => ({ pid: 12345, unref: vi.fn(), on: vi.fn() }));
+// null = real execSync; a test sets a fake to script the PATH lookup.
+let execSyncFake: ((cmd: string, opts: unknown) => string) | null = null;
 vi.mock('child_process', async () => {
   const actual = await vi.importActual<typeof import('child_process')>('child_process');
-  return { ...actual, spawn: (...args: unknown[]) => spawnMock(...args as Parameters<typeof spawnMock>) };
+  return {
+    ...actual,
+    spawn: (...args: unknown[]) => spawnMock(...args as Parameters<typeof spawnMock>),
+    execSync: (cmd: string, opts: unknown) => (execSyncFake ? execSyncFake(cmd, opts) : (actual.execSync as any)(cmd, opts)),
+  };
 });
 
 describe('Chrome PID log', () => {
@@ -365,9 +371,14 @@ describe('spawnChromium display env and log', () => {
 describe('discoverDisplayEnv', () => {
   const home = '/home/u';
   const base = { XDG_RUNTIME_DIR: '/run/user/1000' } as NodeJS.ProcessEnv;
+  // discoverDisplayEnv builds paths with path.join; on Windows they use backslashes, so compare and report in POSIX form.
+  const posix = (p: string) => p.replace(/\\/g, '/');
+  const discover = (...args: Parameters<typeof discoverDisplayEnv>) =>
+    Object.fromEntries(Object.entries(discoverDisplayEnv(...args)).map(([k, v]) => [k, posix(v)]));
   const io = (files: string[], x11: string[] = []) => ({
-    existsSync: (p: string) => files.includes(p),
+    existsSync: (p: string) => files.includes(posix(p)),
     readdirSync: (p: string) => {
+      p = posix(p);
       if (p === '/tmp/.X11-unix') return x11;
       if (p === '/run/user/1000') return files.filter((f) => f.startsWith('/run/user/1000/')).map((f) => path.basename(f));
       throw new Error('ENOENT');
@@ -375,43 +386,43 @@ describe('discoverDisplayEnv', () => {
   });
 
   it('does nothing off Linux', () => {
-    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0']), 'darwin', home)).toEqual({});
+    expect(discover(base, io(['/run/user/1000/wayland-0']), 'darwin', home)).toEqual({});
   });
 
   it('does nothing when DISPLAY or WAYLAND_DISPLAY is set', () => {
     const i = io(['/run/user/1000/wayland-0'], ['X0']);
-    expect(discoverDisplayEnv({ ...base, DISPLAY: ':3' }, i, 'linux', home)).toEqual({});
-    expect(discoverDisplayEnv({ ...base, WAYLAND_DISPLAY: 'wayland-1' }, i, 'linux', home)).toEqual({});
+    expect(discover({ ...base, DISPLAY: ':3' }, i, 'linux', home)).toEqual({});
+    expect(discover({ ...base, WAYLAND_DISPLAY: 'wayland-1' }, i, 'linux', home)).toEqual({});
   });
 
   it('treats an empty DISPLAY as unset', () => {
-    expect(discoverDisplayEnv({ ...base, DISPLAY: '' }, io([], ['X0']), 'linux', home)).toMatchObject({ DISPLAY: ':0' });
+    expect(discover({ ...base, DISPLAY: '' }, io([], ['X0']), 'linux', home)).toMatchObject({ DISPLAY: ':0' });
   });
 
   it('prefers the Wayland socket', () => {
-    expect(discoverDisplayEnv(base, io(['/run/user/1000/wayland-0'], ['X0']), 'linux', home))
+    expect(discover(base, io(['/run/user/1000/wayland-0'], ['X0']), 'linux', home))
       .toEqual({ WAYLAND_DISPLAY: 'wayland-0' });
   });
 
   it('picks the lowest X socket numerically and adds ~/.Xauthority when it exists', () => {
-    expect(discoverDisplayEnv(base, io(['/home/u/.Xauthority'], ['X10', 'X2', 'junk', 'X1']), 'linux', home))
+    expect(discover(base, io(['/home/u/.Xauthority'], ['X10', 'X2', 'junk', 'X1']), 'linux', home))
       .toEqual({ DISPLAY: ':1', XAUTHORITY: '/home/u/.Xauthority' });
   });
 
   it('adds no XAUTHORITY when none exists, and never replaces a set one', () => {
-    expect(discoverDisplayEnv(base, io([], ['X0']), 'linux', home)).toEqual({ DISPLAY: ':0' });
-    expect(discoverDisplayEnv({ ...base, XAUTHORITY: '/x/auth' }, io(['/home/u/.Xauthority'], ['X0']), 'linux', home))
+    expect(discover(base, io([], ['X0']), 'linux', home)).toEqual({ DISPLAY: ':0' });
+    expect(discover({ ...base, XAUTHORITY: '/x/auth' }, io(['/home/u/.Xauthority'], ['X0']), 'linux', home))
       .toEqual({ DISPLAY: ':0' });
   });
 
   it('falls back to the GDM Xwayland auth file under XDG_RUNTIME_DIR', () => {
     const f = '/run/user/1000/.mutter-Xwaylandauth.ABC123';
-    expect(discoverDisplayEnv(base, io([f], ['X0']), 'linux', home))
+    expect(discover(base, io([f], ['X0']), 'linux', home))
       .toEqual({ DISPLAY: ':0', XAUTHORITY: f });
   });
 
   it('finds nothing without a socket', () => {
-    expect(discoverDisplayEnv(base, io([]), 'linux', home)).toEqual({});
+    expect(discover(base, io([]), 'linux', home)).toEqual({});
   });
 });
 
@@ -449,7 +460,70 @@ describe('CHROMIUM_LOOKUP', () => {
     expect(CHROMIUM_LOOKUP.linux!.names).toEqual(['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']);
   });
 
-  it('has no Windows row yet', () => {
-    expect(CHROMIUM_LOOKUP.win32).toBeUndefined();
+  it('win32 row: Chromium then Chrome paths, then `where`; no Edge', () => {
+    const row = CHROMIUM_LOOKUP.win32!;
+    expect(row.paths({ LOCALAPPDATA: 'L', PROGRAMFILES: 'P', 'PROGRAMFILES(X86)': 'X' })).toEqual([
+      path.join('L', 'Chromium', 'Application', 'chrome.exe'),
+      path.join('P', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join('X', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join('L', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ]);
+    expect(row.paths({})).toEqual([]);
+    expect(row.lookupCmd).toBe('where');
+    expect(row.names).toEqual(['chromium', 'chrome']);
+    expect(row.lookupPrefix).toBe('$PATH:');
+    expect(JSON.stringify([row.paths({ LOCALAPPDATA: 'L' }), row.names])).not.toMatch(/msedge/i);
+  });
+});
+
+describe('PATH lookup output', () => {
+  const realPlatform = process.platform;
+  afterEach(() => {
+    execSyncFake = null;
+    Object.defineProperty(process, 'platform', { value: realPlatform });
+    vi.restoreAllMocks();
+  });
+
+  it('uses only the first line of `where` output and hides the console window', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+    const calls: Array<[string, any]> = [];
+    execSyncFake = (cmd, opts) => {
+      calls.push([cmd, opts]);
+      return 'C:\\first\\chrome.exe\r\nC:\\second\\chrome.exe\r\n';
+    };
+    expect(findChromiumBinary()).toBe('C:\\first\\chrome.exe');
+    expect(calls[0][0]).toBe('where $PATH:chromium');
+    expect(calls[0][1].windowsHide).toBe(true);
+    // the second line must not be a candidate: with the first dropped as Snap, nothing is left
+    vi.spyOn(fs, 'realpathSync').mockImplementation((p) => (String(p).includes('first') ? '/snap/x' : String(p)) as any);
+    expect(findChromiumBinary()).toBeNull();
+  });
+
+  it('skips a PATHEXT .cmd match and returns the first .exe', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+    execSyncFake = () => 'C:\\bin\\chromium.cmd\r\nC:\\real\\chromium.exe\r\n';
+    expect(findChromiumBinary()).toBe('C:\\real\\chromium.exe');
+    execSyncFake = () => 'C:\\bin\\chromium.cmd\r\n';
+    expect(findChromiumBinary()).toBeNull();
+  });
+});
+
+describe.skipIf(process.platform !== 'win32')('findChromiumBinary on Windows', () => {
+  it('finds Chromium under LOCALAPPDATA', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-chromium-'));
+    const exe = path.join(dir, 'Chromium', 'Application', 'chrome.exe');
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.writeFileSync(exe, '');
+    const prev = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = dir;
+    try {
+      expect(findChromiumBinary()).toBe(exe);
+    } finally {
+      if (prev === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

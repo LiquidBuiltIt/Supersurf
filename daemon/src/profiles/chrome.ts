@@ -28,6 +28,10 @@ export interface ChromiumLookup {
   /** PATH lookup command (`which <name>`). */
   lookupCmd: string;
   names: string[];
+  /** Put before each name in the lookup (`where $PATH:<name>` searches only PATH, never the cwd). */
+  lookupPrefix?: string;
+  /** Which output lines may be a candidate. Default: any. */
+  accept?: (line: string) => boolean;
 }
 
 /** Known Chromium-family binary paths to check (macOS/Linux). */
@@ -54,8 +58,23 @@ const POSIX_LOOKUP: ChromiumLookup = {
   names: ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'],
 };
 
+// Chromium first, then Chrome, as on POSIX. Edge is deliberately absent.
+const WIN32_LOOKUP: ChromiumLookup = {
+  paths: (env) => [
+    ...(env.LOCALAPPDATA ? [path.join(env.LOCALAPPDATA, 'Chromium', 'Application', 'chrome.exe')] : []),
+    ...[env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
+      .filter((d): d is string => !!d)
+      .map((d) => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+  ],
+  lookupCmd: 'where',
+  names: ['chromium', 'chrome'],
+  lookupPrefix: '$PATH:',
+  // `where` also matches PATHEXT names such as chromium.cmd; only an .exe is the browser.
+  accept: (line) => /\.exe$/i.test(line),
+};
+
 /** Chromium lookup per OS. An OS with no row uses the POSIX row, as every OS did before this table. */
-export const CHROMIUM_LOOKUP: Partial<Record<NodeJS.Platform, ChromiumLookup>> = { linux: POSIX_LOOKUP, darwin: POSIX_LOOKUP };
+export const CHROMIUM_LOOKUP: Partial<Record<NodeJS.Platform, ChromiumLookup>> = { linux: POSIX_LOOKUP, darwin: POSIX_LOOKUP, win32: WIN32_LOOKUP };
 
 /**
  * Return true if the binary resolves to a path under /snap/.
@@ -80,7 +99,9 @@ function collectCandidates(): string[] {
   }
   for (const name of lookup.names) {
     try {
-      const result = execSync(`${lookup.lookupCmd} ${name}`, { stdio: 'pipe', encoding: 'utf8' }).trim();
+      // `where` prints every match, one per line; take the first acceptable one.
+      const out = execSync(`${lookup.lookupCmd} ${lookup.lookupPrefix ?? ''}${name}`, { stdio: 'pipe', encoding: 'utf8', windowsHide: true });
+      const result = out.split(/\r?\n/).map((l) => l.trim()).find((l) => l && (lookup.accept?.(l) ?? true));
       if (result && !candidates.includes(result)) candidates.push(result);
     } catch {}
   }
@@ -115,6 +136,9 @@ function buildChromiumNotFoundError(): string {
   }
   if (os.platform() === 'darwin') {
     return 'Chromium not found — install via: brew install chromium';
+  }
+  if (process.platform === 'win32') {
+    return 'Chromium not found. Install Chromium or Google Chrome for Windows, or set profiles.chrome_path.';
   }
   return [
     'Chromium not found on PATH.',
