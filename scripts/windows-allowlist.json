@@ -111,6 +111,8 @@
     "tests/port-link.test.ts",
     "tests/printed-commands.test.ts",
     "tests/profiles/chrome.test.ts",
+    "tests/profiles/extension-source-pull.test.ts",
+    "tests/profiles/extension-source-timeout.test.ts",
     "tests/profiles/extension-source.test.ts",
     "tests/profiles/extension-version.test.ts",
     "tests/profiles/keep-browser.test.ts",

@@ -30,7 +30,8 @@ function makeTarball(dir: string, files: Record<string, string>): string {
     fs.writeFileSync(p, body);
   }
   const out = path.join(dir, `t-${path.basename(src)}.tar.gz`);
-  execFileSync('tar', ['czf', out, '-C', src, 'Supersurf-4.1.0']);
+  // Relative paths and cwd: a drive-letter path in the archive argument breaks GNU tar (Git Bash).
+  execFileSync('tar', ['czf', path.join('..', path.basename(out)), 'Supersurf-4.1.0'], { cwd: src });
   return out;
 }
 
@@ -38,17 +39,20 @@ describe('pullExtension cache replacement', () => {
   let home: string;
   let extDir: string;
   const origHome = process.env.HOME;
+  const origProfile = process.env.USERPROFILE;
 
   beforeEach(() => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-pull-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
     extDir = path.join(home, '.supersurf', 'extension');
     fs.mkdirSync(extDir, { recursive: true });
     fs.writeFileSync(path.join(extDir, 'manifest.json'), '{"version":"4.0.0"}');
     vi.resetModules();
   });
   afterEach(() => {
-    process.env.HOME = origHome;
+    if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+    if (origProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origProfile;
     fs.rmSync(home, { recursive: true, force: true });
   });
 
@@ -81,5 +85,26 @@ describe('pullExtension cache replacement', () => {
     const { pullExtension } = await import('../../src/profiles/extension-source');
     await expect(pullExtension('v4.1.0')).rejects.toThrow();
     expect(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8')).toBe('{"version":"4.0.0"}');
+  });
+
+  it('defers the swap and keeps the old cache when a running browser holds the directory', async () => {
+    served.tarball = makeTarball(home, { 'extension/manifest.json': '{"version":"4.1.0"}' });
+    const real = fs.renameSync;
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    });
+    const logs: string[] = [];
+    (global as any).DAEMON_LOGGER = { log: (...a: unknown[]) => logs.push(a.join(' ')) };
+    try {
+      const { pullExtension } = await import('../../src/profiles/extension-source');
+      await expect(pullExtension('v4.1.0')).resolves.toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      delete (global as any).DAEMON_LOGGER;
+    }
+    expect(real).toBe(fs.renameSync);
+    expect(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8')).toBe('{"version":"4.0.0"}');
+    expect(fs.readdirSync(path.join(home, '.supersurf'))).toEqual(['extension']);
+    expect(logs.join('\n')).toContain('extension update deferred');
   });
 });

@@ -196,7 +196,13 @@ export class ProfileRegistry {
     const config = this.get(oldName)!;
     config.name = newName;
 
-    fs.renameSync(this.profileDir(oldName), this.profileDir(newName));
+    try {
+      fs.renameSync(this.profileDir(oldName), this.profileDir(newName));
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EBUSY') throw new Error(`Close the browser for profile "${oldName}" before renaming it.`);
+      throw err;
+    }
     fs.writeFileSync(this.configPath(newName), JSON.stringify(config, null, 2), 'utf8');
 
     debugLog(`Profile renamed: "${oldName}" -> "${newName}"`);

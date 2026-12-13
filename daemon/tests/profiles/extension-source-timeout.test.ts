@@ -23,12 +23,14 @@ vi.mock('https', () => {
 describe('extension-source network timeouts', () => {
   let home: string;
   const origHome = process.env.HOME;
+  const origProfile = process.env.USERPROFILE;
 
   beforeEach(() => {
     vi.useFakeTimers();
     requests.length = 0;
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-timeout-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
     const extDir = path.join(home, '.supersurf', 'extension');
     fs.mkdirSync(extDir, { recursive: true });
     fs.writeFileSync(path.join(extDir, 'manifest.json'), '{"version":"4.0.0"}');
@@ -36,7 +38,8 @@ describe('extension-source network timeouts', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-    process.env.HOME = origHome;
+    if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+    if (origProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origProfile;
     fs.rmSync(home, { recursive: true, force: true });
   });
 
