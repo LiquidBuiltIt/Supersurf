@@ -44,7 +44,7 @@
 
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|
-| D1 | Do the Windows `supersurf-server.exe` binaries ship inside `supersurf-mcp` (five targets), as the four POSIX ones do since E7b? (Open on BACKLOG #107.) | **Decided 2026-12-12: no.** Each install gets only its own binary: one npm package per target (`supersurf-mcp-<linux\|darwin\|win32>-<x64\|arm64>`, `os`/`cpu` set), listed as `optionalDependencies` of `supersurf-mcp`, so npm installs only the match. Replaces the E7b bundle for all five targets; `findShimBinary` resolves the platform package. Names checked free on npm 2026-12-12. | Task 5 |
+| D1 | Do the Windows `supersurf-server.exe` binaries ship inside `supersurf-mcp` (five targets), as the four POSIX ones do since E7b? (Open on BACKLOG #107.) | **Decided 2026-12-12: no.** Each install gets only its own binary: one npm package per target (`supersurf-mcp-<linux\|darwin\|win32>-<x64\|arm64>`, `os`/`cpu` set), listed as `optionalDependencies` of `supersurf-mcp`, so npm installs only the match. Replaces the E7b bundle for all five targets; `findShimBinary` resolves the platform package. Names checked free on npm 2026-12-12. | Tasks 5a, 5 |
 | D2 | Does the epic ship a PowerShell installer (`install.ps1`), or only documented `npx` setup plus the `supersurf-windows-x64.exe` release asset? | **Decided 2026-12-12: no installer.** Users install through npm/`npx` as on every other OS; docs give that plus the release asset. | Task 12 |
 | D3 | Public platform wording in `ETHOS.md` (then README, `docs/llms.txt`, `docs/index.html`) at the epic merge. | **Decided 2026-12-12:** "macOS, Linux and Windows x64 (preview)". Drop "preview" after a release with no Windows-only bug reports. | Task 12 |
 
@@ -156,6 +156,7 @@ func linkOrCopy(target, link string) error                      // link_unix.go:
 | `server/shim/env.go`, `ensure.go` | modify | 4 | use `keepEnv`, `linkOrCopy` |
 | `server/shim/helpers_test.go`, `install_test.go` | modify | 4 | portable fake daemon; FIFO case moves |
 | `server/shim/helpers_unix_test.go`, `helpers_windows_test.go`, `install_unix_test.go`, `lock_windows_test.go`, `proc_windows_test.go` | create | 4 | per-OS test helpers |
+| `shared/platform/targets.ts`, `shared/relay.ts`, `scripts/platform-packages.ts`, `scripts/publish*.ts`, `scripts/version.bump.ts`, `server/package.json` | create/modify | 5a | per-platform packages, `findShimBinary` resolves them, publish step |
 | `shared/platform/targets.ts`, `shared/relay.ts`, `shared/dev-source.ts` | modify | 5 | Windows row, `.exe` name |
 | `scripts/shim-build.ts`, `scripts/publish.ts`, `cli/build.ts`, `package.json`, `server/package.json`, `daemon/package.json` | modify | 5 | release build, `os` field |
 | `daemon/src/profiles/chrome.ts` | modify | 6 | win32 `CHROMIUM_LOOKUP` row, `where` first line |
@@ -514,16 +515,51 @@ git commit -m "Go shim tests run on Windows; Go suite added to unit (windows)"
 
 ---
 
+## Task 5a: Per-platform shim packages — each install gets only its own binary (size M)
+
+**Goal:** `supersurf-mcp` no longer ships any shim binary. Each target has its own npm package, `supersurf-mcp-<nodePlatform>-<nodeArch>` (today `linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`; Task 5 adds `win32-x64`). Each holds one file, `bin/supersurf-server` (`.exe` on Windows), and sets `os` and `cpu` to its target. `supersurf-mcp` lists all of them as `optionalDependencies` pinned to its own version, so npm installs only the one that matches the machine (D1). This replaces the E7b bundle for every target, not only Windows.
+
+**Verified 2026-12-12:** `npm install` and `npm ci` in a workspace whose member has an optional dependency that is not on npm (404) both exit 0 and skip it [online (registry.npmjs.org), local throwaway run]. So the pins can land before the first publish and `npm ci` stays green.
+
+**Changes.**
+- `shared/platform/targets.ts`: add `npmPackage(t)` → `supersurf-mcp-${t.nodePlatform}-${t.nodeArch}`.
+- `shared/relay.ts` `findShimBinary(root)`: after `SUPERSURF_SERVER_BIN`, resolve `<npmPackage(host)>/package.json` with `require.resolve(..., { paths: [root] })` and use `<that dir>/bin/supersurf-server`. Keep `<root>/bin/<goos>-<goarch>/supersurf-server` after it as the dev-clone fallback (`npm run build.shim` still writes there; `relay-gate.test.ts` already hides it).
+- Platform packages are not workspaces and are not committed with a binary. `scripts/platform-packages.ts` (new) writes each one into a staging dir under `$TMPDIR`: a generated `package.json` (`name`, `version` = the `supersurf-mcp` version, `os`, `cpu`, `files: ["bin"]`, `license`, `repository`, `description` from `ETHOS.md` wording) plus the binary copied from `server/bin/<goos>-<goarch>/`, mode 0755.
+- `server/package.json`: drop `bin` from `files`; drop the `shim-build.ts --check` step from `prepublishOnly`; add `optionalDependencies` with one exact-version pin per target.
+- `scripts/version.bump.ts`: bump the `optionalDependencies` pins with the version (same rule as the daemon pin); `package-lock.json` refresh stays.
+- `scripts/publish-npm.ts` / `scripts/publish.ts` / `scripts/publish-ci.ts`: new step `publish-platforms` between `tag` and `publish-daemon` (`STEPS`: `push-main`, `wait-ci`, `tag`, `publish-platforms`, `publish-daemon`, `publish-server`, `push-tag`, `github-release`, `cws`). It runs `shim-build.ts --check`, stages the packages and publishes each one that is not on npm yet (same `npmPublishState` rule). Pre-flight checks the registry for every platform package and runs `npm publish --dry-run` on each staged dir.
+- Docs in the same PR: `.claude/rules/overview.md` (packages paragraph: the binaries move to `supersurf-mcp-<platform>-<arch>`), `architecture.md` (Shim section, `relay.ts` row), `configuration.md` (shim lookup), `commands.md` (`build.shim.all`, `publish`, `smoke.pack`), `testing.md` (changed rows); `CHANGELOG.md` `## Unreleased`: "`supersurf-mcp` installs only the Go server binary for your platform (per-platform optional packages)."
+- `server/shim` `findBundled` needs no change: it walks up from the shim's real path, and `node_modules/supersurf-mcp-<t>/bin/` sits beside the hoisted `node_modules/supersurf-daemon` [file (server/shim/main.go)]. Confirm it in `smoke.pack`.
+
+**Tests.**
+- `shared/tests/relay.test.ts`: a fake `node_modules/supersurf-mcp-<host>/bin/supersurf-server` under a temp root is found; env still wins; no platform package falls to `<root>/bin/...`; an unsupported target returns `null`.
+- `scripts/shim-layout.test.ts`: `server/package.json` `files` has no `bin`; `optionalDependencies` has exactly one pin per `TARGETS` row, named by `npmPackage`, at the server version; no platform package is a workspace.
+- `scripts/platform-packages.test.ts` (new): staged `package.json` fields per target, binary copied at 0755, a missing binary is named and fails.
+- `scripts/publish-npm.test.ts`, `scripts/publish-ci.test.ts`: the new step and its order; already-published platform packages are skipped.
+- `scripts/version.bump.test.ts`, `scripts/lockfile.test.ts`: pins move with the version.
+- `scripts/golden/layout.test.ts`, `scripts/smoke-pack.ts`: the `supersurf-mcp` tarball has no `bin/`; smoke.pack packs the host platform package too, installs the three tarballs, and `findShimBinary` from the installed `supersurf-mcp` returns the platform package's binary.
+
+- [ ] **Step 1:** Update the tests. Run `npm run test.scripts && npm run test.shared`. Expected: FAIL.
+- [ ] **Step 2:** Make the changes. Re-run. Expected: PASS. Run `npm ci` in the worktree: it must exit 0 with the unpublished pins.
+- [ ] **Step 3:** `npm run smoke.pack` outside the namespace (network and Go). The `supersurf-mcp` tarball has no binary; the installed host platform package has exactly one.
+- [ ] **Step 4: Commit:** `git commit -m "Shim binaries ship as per-platform optional packages"`.
+
+**Not in this PR:** publishing. The first real publish of the five packages is the owner's `npm run publish` after the epic merge.
+
+**Done when:** `smoke.pack` installs only the host binary, the `supersurf-mcp` tarball has none, and `npm ci` passes on a clean clone.
+
+---
+
 ## Task 5: Windows release target — `.exe` shim, CLI binary, `os` field (size M)
 
-**Goal:** Release builds produce `server/bin/windows-amd64/supersurf-server.exe` inside `supersurf-mcp` (D1) and the release asset `supersurf-windows-x64.exe`. npm installs both packages on win32.
+**Goal:** Release builds produce `server/bin/windows-amd64/supersurf-server.exe`, staged as the platform package `supersurf-mcp-win32-x64` (Task 5a, D1), and the release asset `supersurf-windows-x64.exe`. npm installs `supersurf-mcp`, `supersurf-daemon` and only `supersurf-mcp-win32-x64` on win32.
 
 **Changes.**
 - `shared/platform/targets.ts`:
   - Add `exe` to every row (`''` for POSIX).
   - Append `{ goos: 'windows', goarch: 'amd64', nodePlatform: 'win32', nodeArch: 'x64', asset: 'windows-x64', exe: '.exe' }`.
   - Add `shimFileName()`.
-- `shared/relay.ts` `findShimBinary`: use `shimFileName()` in place of `'supersurf-server'`. On Windows `X_OK` acts as `F_OK` [training data]; the `isFile` check stays.
+- `shared/relay.ts` `findShimBinary`: use `shimFileName()` in place of `'supersurf-server'` (platform package and dev fallback). On Windows `X_OK` acts as `F_OK` [training data]; the `isFile` check stays.
 - `shared/dev-source.ts:22`: use `server/bin/${shimDirName()}/${shimFileName()}`.
 - `scripts/shim-build.ts`:
   - `binPath` appends `t.exe`.
@@ -533,22 +569,23 @@ git commit -m "Go shim tests run on Windows; Go suite added to unit (windows)"
 - `cli/build.ts`: add `'bun-windows-x64'`. Write the outfile as `supersurf-windows-x64.exe`. If Bun adds `.exe` itself (F5), pass the name without the suffix. Assert the final file name in `cli/tests/build.test.ts`.
 - `scripts/publish.ts` `BINARY_TARGETS`: add `'windows-x64'`. The asset upload appends `.exe` for that target. Keep the comment about `install.sh`; Windows is not in `install.sh` (D2).
 - `server/package.json:20` and `daemon/package.json:30`: `"os": ["darwin", "linux", "win32"]`.
+- `server/package.json` `optionalDependencies`: add the `supersurf-mcp-win32-x64` pin. `scripts/platform-packages.ts` stages it with `bin/supersurf-server.exe`.
 
 **Tests.**
 - `scripts/release-assets.test.ts`: the three-way lock now includes `windows-x64`, and the `.exe` asset name is checked.
 - `scripts/shim-build.test.ts`: five targets; the Windows path ends in `.exe`; `checkShimBinaries` names `windows-amd64` when it is missing.
-- `shared/tests/relay.test.ts`: with `process.platform` redefined to `win32` and `arch` to `x64`, `findShimBinary(root)` returns `<root>/bin/windows-amd64/supersurf-server.exe`.
+- `shared/tests/relay.test.ts`: with `process.platform` redefined to `win32` and `arch` to `x64`, `findShimBinary(root)` returns `<root>/node_modules/supersurf-mcp-win32-x64/bin/supersurf-server.exe`.
 - `shared/tests/platform-targets.test.ts`: the new row, `shimFileName`.
-- `scripts/golden/layout.test.ts` and `smoke.pack` (`scripts/smoke-pack.ts`): five binaries in the tarball.
+- `scripts/platform-packages.test.ts`, `scripts/shim-layout.test.ts`: five platform packages; the win32 one has `os: ["win32"]`, `cpu: ["x64"]` and the `.exe`.
 
 - [ ] **Step 1:** Update the tests. Run `npm run test.scripts && npm run test.shared`. Expected: FAIL.
 - [ ] **Step 2:** Make the changes. Re-run. Expected: PASS. Run `npm run build.shim.all && npx tsx scripts/shim-build.ts --check`. Expected: five binaries, all checks pass.
-- [ ] **Step 3:** `npm run publish -- --dry` from the worktree is refused, because the branch is not `main`. Do not force it. Run `npm run smoke.pack` instead. It needs the network and Go, so run it outside the namespace. It must list five binaries.
-- [ ] **Step 4: Commit:** `git commit -m "Windows x64 release target: .exe shim in supersurf-mcp, CLI asset, win32 in os"`.
+- [ ] **Step 3:** `npm run publish -- --dry` from the worktree is refused, because the branch is not `main`. Do not force it. Run `npm run smoke.pack` instead. It needs the network and Go, so run it outside the namespace. On Linux it installs only the linux host package. Stage all five with `scripts/platform-packages.ts` and check the win32 one holds the `.exe`.
+- [ ] **Step 4: Commit:** `git commit -m "Windows x64 release target: win32 platform package, CLI asset, win32 in os"`.
 
 **Allow-list growth:** `shared/tests/relay.test.ts`, `dev-source.test.ts`; `server/tests/relay.test.ts`, `package-surface.test.ts`; `cli/tests/relay.test.ts`, `build.test.ts`; `scripts/shim-build.test.ts`, `publish-npm.test.ts`, `test-shim.test.ts` — the ones that are green.
 
-**Done when:** `smoke.pack` shows the Windows binary in the `supersurf-mcp` tarball, and `release-assets.test.ts` locks five targets on all three sides.
+**Done when:** the staged `supersurf-mcp-win32-x64` holds the `.exe`, `smoke (windows)` (Task 11) installs only that platform package, and `release-assets.test.ts` locks five targets on all three sides.
 
 ---
 
@@ -799,10 +836,10 @@ The owner merges `epic/windows` into `main` when all of these hold:
 
 | # | Check |
 |---|---|
-| M1 | All 12 PRs merged into the epic; the epic is synced with `main`. |
+| M1 | All 13 PRs merged into the epic; the epic is synced with `main`. |
 | M2 | The 9 gated runs are green on the epic tip. `smoke (windows)` has passed on the tip. |
 | M3 | An owner trial on a real Windows 10 or 11 x64 machine passes. Claude Code with the documented `cmd /c npx` config can `connect`, navigate `https://example.com`, take a screenshot and `disconnect`. Closing Claude Code and reopening it reuses or respawns the daemon (F2). One managed profile launches. With `server.legacy: false`, the Go shim relays. |
-| M4 | `npm run publish -- --dry` on the merged `main` builds five shim binaries and the Windows CLI asset. |
+| M4 | `npm run publish -- --dry` on the merged `main` builds five shim binaries, stages five platform packages (one binary each) and the Windows CLI asset; the `supersurf-mcp` tarball has no binary. |
 | M5 | BACKLOG #107 gets `**Status:** DONE — <date>, <merge sha>`. A separate BACKLOG item exists for F8 (branded Chrome and `--load-extension`) if F8 confirmed the problem. |
 
 ## PR summary
@@ -813,7 +850,8 @@ The owner merges `epic/windows` into `main` when all of these hold:
 | 2 | Windows process control and `daemon_stop` | L | 1 |
 | 3 | `replaceFile` retry on Windows | S | — |
 | 4 | Go shim Windows bodies and Go tests on Windows | L | 1 (file format) |
-| 5 | Windows x64 release target (`.exe` shim, CLI asset, `os` field) | M | 4 |
+| 5a | Per-platform shim packages (all targets; D1) | M | — |
+| 5 | Windows x64 release target (win32 platform package, CLI asset, `os` field) | M | 4, 5a |
 | 6 | Chromium lookup row for Windows | S | — |
 | 7 | Extension pull, busy dirs, Node log follower | M | — |
 | 8 | Engine sandbox paths and playbook child env | M | — |
@@ -822,7 +860,7 @@ The owner merges `epic/windows` into `main` when all of these hold:
 | 11 | Windows CI: no build tolerance, `smoke (windows)` | M | 5, 6, 7, 10 |
 | 12 | Docs, claims and Windows setup | S | all; D2, D3 |
 
-PRs 3, 6, 7, 8 and 9 do not depend on each other or on 1-2, and may run in parallel worktrees. Each rebases on the epic after the previous merge (`git rebase origin/epic/windows`).
+PRs 3, 5a, 6, 7, 8 and 9 do not depend on each other or on 1-2, and may run in parallel worktrees. Each rebases on the epic after the previous merge (`git rebase origin/epic/windows`).
 
 ## Risks
 
