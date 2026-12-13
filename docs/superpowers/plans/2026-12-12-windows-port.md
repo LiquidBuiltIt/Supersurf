@@ -334,7 +334,7 @@ git commit -m "Hide console windows of detached spawns on Windows"
 
 **Allow-list growth:** `shared/tests/platform-process.test.ts`, `daemon-ipc.stop.test.ts`; `daemon/tests/cli-commands.test.ts`; `daemon/tests/shim-lifecycle.test.ts` if green.
 
-**Done when:** a Windows `supersurf-daemon stop` makes the daemon log `daemon_stop` and remove its files (proved by `daemon-startup.test.ts` on Windows once Task 10 lands, and on Linux now); the tree-kill test passes on Windows.
+**Done when:** a Windows `npx supersurf-daemon@latest stop` makes the daemon log `daemon_stop` and remove its files (proved by `daemon-startup.test.ts` on Windows once Task 10 lands, and on Linux now); the tree-kill test passes on Windows.
 
 ---
 
@@ -596,7 +596,7 @@ export const CHROMIUM_LOOKUP: Partial<Record<NodeJS.Platform, ChromiumLookup>> =
 
 ## Task 7: Extension pull, busy directories, log follower (size M)
 
-**Goal:** The managed-profile extension downloads and unpacks on Windows. A busy extension or profile dir never corrupts state. `supersurf-daemon observe` works without `tail`.
+**Goal:** The managed-profile extension downloads and unpacks on Windows. A busy extension or profile dir never corrupts state. `npx supersurf-daemon@latest observe` works without `tail`.
 
 **Changes.**
 - New `shared/platform/archive.ts`:
