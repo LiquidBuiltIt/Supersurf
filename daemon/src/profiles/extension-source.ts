@@ -189,7 +189,7 @@ export async function pullExtension(tag?: string): Promise<void> {
         // Windows: a running browser holds files in the dir. Keep the old one; the next start retries.
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw err;
-        debugLog(`extension update deferred: ${EXTENSION_DIR} is in use by a running browser`);
+        debugLog(`extension update deferred: ${EXTENSION_DIR} is in use by a running browser (${code})`);
         return;
       }
     }

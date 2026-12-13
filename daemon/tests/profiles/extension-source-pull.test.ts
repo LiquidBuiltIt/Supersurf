@@ -30,7 +30,8 @@ function makeTarball(dir: string, files: Record<string, string>): string {
     fs.writeFileSync(p, body);
   }
   const out = path.join(dir, `t-${path.basename(src)}.tar.gz`);
-  execFileSync('tar', ['czf', out, '-C', src, 'Supersurf-4.1.0']);
+  // Relative paths and cwd: a drive-letter path in the archive argument breaks GNU tar (Git Bash).
+  execFileSync('tar', ['czf', path.join('..', path.basename(out)), 'Supersurf-4.1.0'], { cwd: src });
   return out;
 }
 
@@ -38,17 +39,20 @@ describe('pullExtension cache replacement', () => {
   let home: string;
   let extDir: string;
   const origHome = process.env.HOME;
+  const origProfile = process.env.USERPROFILE;
 
   beforeEach(() => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-pull-'));
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
     extDir = path.join(home, '.supersurf', 'extension');
     fs.mkdirSync(extDir, { recursive: true });
     fs.writeFileSync(path.join(extDir, 'manifest.json'), '{"version":"4.0.0"}');
     vi.resetModules();
   });
   afterEach(() => {
-    process.env.HOME = origHome;
+    if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+    if (origProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origProfile;
     fs.rmSync(home, { recursive: true, force: true });
   });
 

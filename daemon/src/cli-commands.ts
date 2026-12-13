@@ -238,12 +238,12 @@ export function followFile(
   let ino: number | bigint = -1;
   try {
     const st = fs.statSync(file);
-    const all = fs.readFileSync(file, 'utf8');
-    const rows = all.split('\n');
+    const all = fs.readFileSync(file);
+    const rows = all.toString('utf8').split('\n');
     if (rows[rows.length - 1] === '') rows.pop();
     const tailText = rows.slice(-(opts.lines ?? 10)).join('\n');
     if (tailText) write(tailText + '\n');
-    offset = Buffer.byteLength(all);
+    offset = all.length;
     ino = st.ino;
   } catch {}
 
