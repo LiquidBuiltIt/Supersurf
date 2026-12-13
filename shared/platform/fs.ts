@@ -6,7 +6,7 @@
 import fs from 'fs';
 
 const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-const RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320, 640];
+const RETRY_DELAYS_MS: number[] = [];
 
 const sleepSync = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
