@@ -43,6 +43,8 @@ export interface Config {
   profiles: {
     /** Absolute path to Chrome/Chromium binary, or null to auto-detect. */
     chrome_path: string | null;
+    /** When true, `connect` uses a throwaway profile (deleted on disconnect) unless told otherwise. */
+    throwaway_default: boolean;
     startup_opts: {
       disable_gpu: boolean;
     };
@@ -72,6 +74,7 @@ export type PartialConfig = {
   logging?: Partial<Config['logging']>;
   profiles?: {
     chrome_path?: string | null;
+    throwaway_default?: boolean;
     startup_opts?: Partial<Config['profiles']['startup_opts']>;
   };
   screenshot?: Partial<Config['screenshot']>;
