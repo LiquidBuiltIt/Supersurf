@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { npxCommand } from 'shared';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -137,8 +138,8 @@ describe('dispatch mcp with the relay switch', () => {
   it('off: shells out to the pinned npx package; the recording shim never runs', async () => {
     process.env.SUPERSURF_SERVER_BIN = recBin;
     await dispatch(['node', 'supersurf', 'mcp', '--port', '6001']);
-    expect(spawned[0].cmd).toBe('npx');
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-mcp@${VERSION}`, '--port', '6001']);
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-mcp@${VERSION}`, '--port', '6001']);
     expect(execReplaceMock).not.toHaveBeenCalled();
     expect(fs.existsSync(recPid)).toBe(false);
   });
@@ -157,7 +158,7 @@ describe('dispatch mcp with the relay switch', () => {
     process.env.SUPERSURF_DISABLE_LEGACY_SERVER = '1';
     process.env.SUPERSURF_SERVER_BIN = path.join(home, 'absent');
     await dispatch(['node', 'supersurf', 'mcp']);
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-mcp@${VERSION}`]);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-mcp@${VERSION}`]);
     expect(err).not.toHaveBeenCalled();
   });
 
@@ -165,7 +166,7 @@ describe('dispatch mcp with the relay switch', () => {
     process.env.SUPERSURF_SERVER_BIN = recBin;
     process.env.SUPERSURF_DISABLE_LEGACY_SERVER = '1';
     await dispatch(['node', 'supersurf', 'mcp', '--script-mode']);
-    expect(spawned[0].args).toEqual(['--yes', `supersurf-mcp@${VERSION}`, '--script-mode']);
+    expect(spawned[0].args).toEqual([...npxCommand().pre, '--yes', `supersurf-mcp@${VERSION}`, '--script-mode']);
     expect(execReplaceMock).not.toHaveBeenCalled();
   });
 
@@ -175,6 +176,6 @@ describe('dispatch mcp with the relay switch', () => {
     execReplaceMock.mockRejectedValue(new Error('boom'));
     await dispatch(['node', 'supersurf', 'mcp']);
     expect(err).toHaveBeenCalledTimes(1);
-    expect(spawned[0].cmd).toBe('npx');
+    expect(spawned[0].cmd).toBe(npxCommand().cmd);
   });
 });
