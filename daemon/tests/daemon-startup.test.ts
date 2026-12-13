@@ -10,6 +10,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import path from 'path';
+import { sendDaemonStop } from 'shared';
 
 const REPO = path.resolve(__dirname, '..', '..');
 const MAIN = path.join(REPO, 'daemon', 'src', 'main.ts');
@@ -227,6 +228,17 @@ describe('daemon hardening (M4)', () => {
       d.child.kill('SIGTERM');
       await d.exited;
       expect(logOf(home)).toContain('Shutting down (reason=SIGTERM)...');
+    }, 30000);
+
+    it('daemon_stop runs the full shutdown: logs the cause, exits 0, removes pidfile and socket', async () => {
+      const home = makeHome();
+      const d = start(home, await freePort());
+      await until(() => d.out().includes('Daemon ready'));
+      expect(await sendDaemonStop(sup(home, 'daemon.sock'))).toBe(true);
+      expect(await d.exited).toBe(0);
+      expect(logOf(home)).toContain('Shutting down (reason=daemon_stop)...');
+      expect(fs.existsSync(sup(home, 'daemon.pid'))).toBe(false);
+      expect(fs.existsSync(sup(home, 'daemon.sock'))).toBe(false);
     }, 30000);
 
     it('the start CLI command forwards start_reason=start to the detached daemon', async () => {

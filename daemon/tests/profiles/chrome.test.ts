@@ -14,6 +14,8 @@ import {
   discoverDisplayEnv,
   chromiumExitMessage,
   CHROMIUM_LOOKUP,
+  pidNotChromium,
+  setConfiguredChromePath,
 } from '../../src/profiles/chrome';
 import type { PidLogEntry } from '../../src/profiles/types';
 
@@ -525,5 +527,22 @@ describe.skipIf(process.platform !== 'win32')('findChromiumBinary on Windows', (
       else process.env.LOCALAPPDATA = prev;
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('pidNotChromium', () => {
+  it.skipIf(process.platform === 'win32')('is false on POSIX, with or without a configured path', () => {
+    expect(pidNotChromium(process.pid)).toBe(false);
+    setConfiguredChromePath('/opt/other/chrome');
+    expect(pidNotChromium(process.pid)).toBe(false);
+    setConfiguredChromePath(null);
+  });
+
+  it.runIf(process.platform === 'win32')('compares against the configured path before auto-detect', () => {
+    setConfiguredChromePath(process.execPath);
+    expect(pidNotChromium(process.pid)).toBe(false);
+    setConfiguredChromePath('C:\\x\\chrome.exe');
+    expect(pidNotChromium(process.pid)).toBe(true);
+    setConfiguredChromePath(null);
   });
 });

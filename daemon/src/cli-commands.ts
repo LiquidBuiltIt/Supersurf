@@ -21,6 +21,8 @@ import {
   findShimBinary,
   probeShim,
   stopProcess,
+  hasGracefulSignal,
+  sendDaemonStop,
   connectEndpoint,
 } from 'shared';
 
@@ -279,7 +281,7 @@ export function observe(): void {
 
 // ─── Stop Command ───────────────────────────────────────────
 
-/** Stop the running daemon by sending SIGTERM to the PID in the PID file. */
+/** Stop the running daemon: SIGTERM to the PID in the PID file, or `daemon_stop` where there is no graceful signal (Windows). */
 export async function stopDaemon(): Promise<boolean> {
   if (!fs.existsSync(PID_FILE)) {
     console.log('Daemon not running (no PID file)');
@@ -301,7 +303,7 @@ export async function stopDaemon(): Promise<boolean> {
   }
 
   try {
-    stopProcess(pid);
+    if (hasGracefulSignal() || !(await sendDaemonStop())) stopProcess(pid);
   } catch (err: any) {
     console.error(`Failed to stop daemon (pid ${pid}): ${err.message}`);
     return false;

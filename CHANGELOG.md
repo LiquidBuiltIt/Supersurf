@@ -41,6 +41,8 @@ Format: `feat` = new capability, `fix` = bug fix, `security` = hardening, `chore
 
 ## Unreleased
 
+- feat: **Stopping the daemon on Windows runs its full shutdown, and Windows process kills reach child processes.** The daemon accepts a pre-handshake `daemon_stop` line (reply `daemon_stopping`) and shuts down as it does on SIGTERM; `supersurf-daemon stop` and the server's version-mismatch restart use it where the OS has no graceful signal. A browser kill uses `taskkill /T` there, orphan sweeps skip a logged pid that no longer runs Chromium, and detached spawns hide their console window. POSIX behavior is unchanged.
+
 - feat: **The `supersurf` CLI shells out to `npx` and `supersurf export` writes its zip on Windows.** The CLI runs `npx-cli.js` under `node.exe` instead of a `.cmd` shim, and `export` uses the system `tar.exe` there. On Linux and macOS the missing-`zip` message now reads `The 'zip' CLI was not found on PATH. Install it (e.g. 'sudo apt install zip' or 'brew install zip'). Then retry.`
 
 - feat: **The Claude Code plugin now installs the whole tool, not only the skills.** It bundles the MCP server, pinned to the exact release (`npx supersurf-mcp@<version>`), which brings the daemon and the engine with it; `version.bump` moves the pin. `install.sh` now registers SuperSurf by installing the plugin and runs `claude mcp add` only when the plugin cannot be installed or with `--latest`. When an older `supersurf` MCP registration is also present, it prints the command to remove it, so Claude Code does not run two servers. The `doctor` skill now covers `Extension: not connected`.

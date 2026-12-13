@@ -29,6 +29,11 @@ it('never imports main.ts, so importing it cannot reach the entry block', () => 
   expect(src).not.toMatch(/isDirectRun|\bmain\(\)/);
 });
 
+it('stopDaemon sends daemon_stop where there is no graceful signal', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'cli-commands.ts'), 'utf8');
+  expect(src).toMatch(/hasGracefulSignal\(\) \|\| !\(await sendDaemonStop\(\)\)/);
+});
+
 it('parseArgs reads --takeover <pid> as a positive integer and ignores anything else', () => {
   const a = (...x: string[]) => cli.parseArgs(['node', 'main.js', ...x]).takeover;
   expect(a('--takeover', '4242', '--port', '6001')).toBe(4242);

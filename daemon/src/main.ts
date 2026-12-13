@@ -49,7 +49,7 @@ import { acquirePidFile, releaseFiles, clearStaleSocket, sockIdentity, type Sock
 import { DaemonExperimentRegistry } from './experiments/index';
 import { ProfileRegistry } from './profiles/registry';
 import { ensureExtension, isExtensionCached, getExtensionDir } from './profiles/extension-source';
-import { replayPidLog, findOrphanPids, killOrphanPids, truncatePidLog, appendPidLog } from './profiles/chrome';
+import { replayPidLog, findOrphanPids, killOrphanPids, truncatePidLog, appendPidLog, pidNotChromium, setConfiguredChromePath } from './profiles/chrome';
 import {
   SUPERSURF_DIR,
   PID_FILE,
@@ -142,6 +142,7 @@ async function main(): Promise<void> {
     file: fileCfg,
     onWarn: (m) => console.warn(`[daemon] ${m}`),
   });
+  setConfiguredChromePath(cfg.get().profiles.chrome_path);
   const port = cfg.get().daemon.port;
   const idleTimeoutMs = cfg.get().daemon.idle_timeout_ms;
 
@@ -338,6 +339,11 @@ async function main(): Promise<void> {
           logger.log(`[Daemon] Leaving user-owned Chromium for profile "${p.name}" (pid ${pid}) running`);
           continue;
         }
+        if (pidNotChromium(pid)) {
+          logger.log(`[Daemon] Pid ${pid} for profile "${p.name}" is not Chromium (reused), not killed`);
+          profileRegistry.clearRunningPid(p.name);
+          continue;
+        }
         try {
           stopProcess(pid, { tree: true });
           logger.log(`[Daemon] Killed Chromium for profile "${p.name}" (pid ${pid})`);
@@ -440,6 +446,7 @@ async function main(): Promise<void> {
   };
   process.on('SIGTERM', () => onSignal('SIGTERM'));
   process.on('SIGINT', () => onSignal('SIGINT'));
+  ipc.setStopHook(() => onSignal('daemon_stop'));
 
   // Pull extension from GitHub if not cached — started only after the socket is
   // listening, so the network time is not startup time; managed spawns wait on
@@ -608,6 +615,7 @@ function daemonize(argv: string[]): void {
 
   const child = spawn(process.execPath, [__filename, ...args], {
     detached: true,
+    windowsHide: true,
     stdio: 'ignore',
   });
 
