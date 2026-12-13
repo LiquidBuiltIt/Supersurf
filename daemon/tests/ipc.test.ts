@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import net from 'net';
+import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -140,7 +141,17 @@ describe('IPCServer', () => {
     ipc = new IPCServer(sockPath, bridge, sessions, scheduler, experiments, profileRegistry, { port: 5555, version: '9.9.9-test' });
   });
 
+  const sleepers: ChildProcess[] = [];
+  /** A real live process to stand in for Chromium; afterEach kills any left over. */
+  function spawnSleeper(): ChildProcess {
+    const c = spawn('sleep', ['30'], { stdio: 'ignore' });
+    sleepers.push(c);
+    return c;
+  }
+  const exited = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+
   afterEach(async () => {
+    for (const c of sleepers.splice(0)) c.kill('SIGKILL');
     await ipc.stop();
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
@@ -1704,7 +1715,8 @@ describe('IPCServer', () => {
     it('closing the last session on a throwaway profile kills its browser even with keep-browser on, then deletes the profile', async () => {
       await ipc.start();
       const { name } = profileRegistry.createThrowaway();
-      profileRegistry.setRunningPid(name, 999999999, 'daemon'); // certainly not alive, avoids a real kill
+      const child = spawnSleeper();
+      profileRegistry.setRunningPid(name, child.pid!, 'daemon');
       (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue({ profile: name, keepBrowserOnSessionEnd: true });
 
       const client = await connectToSocket(sockPath);
@@ -1713,8 +1725,64 @@ describe('IPCServer', () => {
       sessions.setProfileId('tw-4', name);
       client.end();
 
-      await vi.waitFor(() => expect(profileRegistry.exists(name)).toBe(false), { timeout: 3000 });
+      // Under the 10 s poll in removeThrowaway: it is the close() kill, not the force-kill fallback.
+      await vi.waitFor(() => {
+        expect(exited(child)).toBe(true);
+        expect(profileRegistry.exists(name)).toBe(false);
+      }, { timeout: 3000 });
       expect(profileRegistry.getRunningPid(name)).toBeNull();
+    });
+
+    it('a throwaway connect that fails after spawning stops its browser, then deletes the profile', async () => {
+      await ipc.start();
+      const child = spawnSleeper();
+      vi.spyOn(ipc as any, 'spawnProfile').mockImplementation(async (p: unknown) => {
+        profileRegistry.setRunningPid(p as string, child.pid!, 'daemon');
+      });
+      vi.spyOn(ipc as any, 'awaitMatchWithDeathWatch').mockRejectedValue(new Error('extension never connected'));
+      (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue(null);
+      const before = profileRegistry.list().length;
+      // delete() must not run while the browser still holds chrome-data.
+      const realDelete = profileRegistry.delete.bind(profileRegistry);
+      let childGoneAtDelete: boolean | null = null;
+      vi.spyOn(profileRegistry, 'delete').mockImplementation((...a) => {
+        childGoneAtDelete = exited(child);
+        return realDelete(...a);
+      });
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-7' });
+      await readLine(client);
+      writeLine(client, { jsonrpc: '2.0', id: 't7', method: 'profiles.connect', params: { throwaway: true } });
+      const res = await readLine(client);
+      expect(res.error.message).toContain('extension never connected');
+
+      await vi.waitFor(() => {
+        expect(exited(child)).toBe(true);
+        expect(profileRegistry.list().length).toBe(before);
+      }, { timeout: 3000 });
+      expect(childGoneAtDelete).toBe(true);
+      client.end();
+    });
+
+    it('closing the last session on a user-owned throwaway profile leaves its browser and profile alone', async () => {
+      await ipc.start();
+      const { name } = profileRegistry.createThrowaway();
+      const child = spawnSleeper();
+      profileRegistry.setRunningPid(name, child.pid!, 'user');
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-8' });
+      await readLine(client);
+      sessions.setProfileId('tw-8', name);
+      client.end();
+
+      await new Promise((r) => setTimeout(r, 600));
+      // Past the 10 s wait, the old code force-killed here and tried to delete.
+      (ipc as any).removeThrowaway(name, child.pid!, 10_000);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(exited(child)).toBe(false);
+      expect(profileRegistry.exists(name)).toBe(true);
     });
 
     it('closing one of two sessions on a throwaway profile keeps the profile', async () => {

@@ -715,7 +715,12 @@ export class IPCServer implements SessionHost {
         } catch (err) {
           // A throwaway profile nobody got bound to would otherwise linger until the next cold start.
           if (throwaway && this.sessions.getSessionsForProfile(profile).length === 0) {
-            this.removeThrowaway(profile);
+            // A spawned Chromium may still run: stop it, then wait for it before deleting chrome-data.
+            const pid = this.profileRegistry.getRunningPid(profile);
+            if (pid && !this.profileRegistry.isUserOwned(profile)) {
+              try { stopProcess(pid, { tree: true }); } catch {}
+            }
+            this.removeThrowaway(profile, pid);
           }
           throw err;
         }
@@ -790,6 +795,11 @@ export class IPCServer implements SessionHost {
    * kill above is a signal, and Chromium may still be writing chrome-data.
    */
   private removeThrowaway(profile: string, pid: number | null = null, waitedMs = 0): void {
+    // A user opened this browser; only the human closes it. The next cold-start sweep removes the profile.
+    if (this.profileRegistry.isUserOwned(profile)) {
+      debugLog(`Throwaway profile "${profile}" is user-owned — left for the cold-start sweep`);
+      return;
+    }
     if (pid && isProcessAlive(pid) && waitedMs < 10_000) {
       setTimeout(() => this.removeThrowaway(profile, pid, waitedMs + 200), 200).unref();
       return;
