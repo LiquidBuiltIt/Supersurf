@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -340,6 +340,26 @@ describe('ProfileRegistry', () => {
       expect(fs.existsSync(path.join(tmpDir, t.name))).toBe(false);
       expect(registry.exists('keep-me')).toBe(true);
       expect(registry.exists('tmp-cafebabe')).toBe(true);
+    });
+
+    it('sweepThrowaway keeps going after one profile fails and keeps that profile flagged', () => {
+      const a = registry.createThrowaway();
+      const b = registry.createThrowaway();
+      const real = fs.rmSync;
+      vi.spyOn(fs, 'rmSync').mockImplementation(((p: fs.PathLike, o?: fs.RmOptions) => {
+        if (String(p).includes(`${a.name}${path.sep}chrome-data`)) throw new Error('EBUSY');
+        return real(p, o);
+      }) as typeof fs.rmSync);
+      let removed: string[];
+      try {
+        removed = registry.sweepThrowaway();
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(removed).toEqual([b.name]);
+      expect(registry.exists(b.name)).toBe(false);
+      expect(registry.isThrowaway(a.name)).toBe(true);
+      expect(registry.sweepThrowaway()).toEqual([a.name]);
     });
   });
 });

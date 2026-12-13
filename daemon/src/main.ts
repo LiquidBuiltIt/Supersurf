@@ -221,9 +221,11 @@ async function main(): Promise<void> {
   // Kill orphan Chromium processes from previous crash. A hand-off successor does
   // this only at the commit, and only on the poll path (item 6): the old daemon owns
   // those browsers until then.
+  let signalledOrphans: number[] = [];
   const coldStartSweep = (exclude: ReadonlySet<number> = new Set()): UserOwned[] => {
     const entries = replayPidLog();
     const orphans = findOrphanPids(entries).filter((p) => !exclude.has(p));
+    signalledOrphans = orphans;
     if (orphans.length > 0) {
       logger.log(`[Daemon] Cleaning up ${orphans.length} orphan Chromium process(es)`);
       killOrphanPids(orphans);
@@ -238,6 +240,11 @@ async function main(): Promise<void> {
   // Throwaway profiles a crashed daemon left behind. Not on a takeover: resume may adopt their browsers.
   if (!takeover) {
     try {
+      // The orphan kill is a signal: wait (2 s max) for those browsers to exit before deleting their chrome-data.
+      const until = Date.now() + 2000;
+      for (const pid of signalledOrphans) {
+        while (Date.now() < until && isProcessAlive(pid)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
       profileRegistry.sweepThrowaway();
     } catch (e) {
       logger.log(`[Daemon] Throwaway profile sweep failed: ${(e as Error).message}`);

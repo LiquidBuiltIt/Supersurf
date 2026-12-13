@@ -108,8 +108,18 @@ export class ProfileRegistry {
     const removed: string[] = [];
     for (const { name } of this.list()) {
       if (!this.isThrowaway(name)) continue;
-      fs.rmSync(this.profileDir(name), { recursive: true, force: true });
-      removed.push(name);
+      const dir = this.profileDir(name);
+      const opts = { recursive: true, force: true, maxRetries: 3, retryDelay: 100 };
+      try {
+        // supersurf.json (the flag) goes last, so a failed delete leaves the profile for the next start to retry.
+        for (const entry of fs.readdirSync(dir)) {
+          if (entry !== 'supersurf.json') fs.rmSync(path.join(dir, entry), opts);
+        }
+        fs.rmSync(dir, opts);
+        removed.push(name);
+      } catch (e) {
+        debugLog(`Throwaway profile "${name}" not swept: ${(e as Error).message}`);
+      }
     }
     if (removed.length > 0) debugLog(`Swept throwaway profiles: ${removed.join(', ')}`);
     return removed;
