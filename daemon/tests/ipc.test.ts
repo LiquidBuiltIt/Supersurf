@@ -16,6 +16,7 @@ import { attachEnginePort, portSink, type EnginePortHooks } from '../src/engine-
 import { PortLinkRouter } from '../src/engine-worker/port-link';
 import type { MainToWorker, WorkerToMain } from '../src/engine-worker/protocol';
 import { isExtensionCached } from '../src/profiles/extension-source';
+import { appendPidLog } from '../src/profiles/chrome';
 import { ShimServer } from '../src/shim-server';
 import type { SnapSession } from '../src/resume';
 import { FakeShim, fakeEngine, inlineWorker, until, wait } from './helpers/shim-rig';
@@ -1762,7 +1763,51 @@ describe('IPCServer', () => {
         expect(profileRegistry.list().length).toBe(before);
       }, { timeout: 3000 });
       expect(childGoneAtDelete).toBe(true);
+      expect(appendPidLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'kill', pid: child.pid }));
       client.end();
+    });
+
+    it('profiles.connect and profiles.launch refuse an existing throwaway profile', async () => {
+      await ipc.start();
+      const { name } = profileRegistry.createThrowaway();
+      const spawn = vi.spyOn(ipc as any, 'spawnProfile').mockResolvedValue(undefined);
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-9' });
+      await readLine(client);
+      writeLine(client, { jsonrpc: '2.0', id: 't9a', method: 'profiles.connect', params: { profile: name } });
+      const a = await readLine(client);
+      expect(a.error.message).toContain('throwaway');
+      writeLine(client, { jsonrpc: '2.0', id: 't9b', method: 'profiles.launch', params: { profile: name } });
+      const b = await readLine(client);
+      expect(b.error.message).toContain('throwaway');
+      expect(spawn).not.toHaveBeenCalled();
+      expect(profileRegistry.exists(name)).toBe(true);
+      client.end();
+    });
+
+    it('a session that closes during its own throwaway connect leaves no browser and no profile', async () => {
+      await ipc.start();
+      const child = spawnSleeper();
+      vi.spyOn(ipc as any, 'spawnProfile').mockImplementation(async (p: unknown) => {
+        profileRegistry.setRunningPid(p as string, child.pid!, 'daemon');
+      });
+      (bridge as any).matchmaker.getConnectionForProfile.mockReturnValue(null);
+      const before = profileRegistry.list().length;
+
+      const client = await connectToSocket(sockPath);
+      writeLine(client, { type: 'session_register', sessionId: 'tw-10' });
+      await readLine(client);
+      vi.spyOn(ipc as any, 'awaitMatchWithDeathWatch').mockImplementation(async () => {
+        client.end();
+        await vi.waitFor(() => expect(sessions.has('tw-10')).toBe(false), { timeout: 2000 });
+        return { browser: 'Chromium' };
+      });
+      writeLine(client, { jsonrpc: '2.0', id: 't10', method: 'profiles.connect', params: { throwaway: true } });
+
+      await vi.waitFor(() => {
+        expect(exited(child)).toBe(true);
+        expect(profileRegistry.list().length).toBe(before);
+      }, { timeout: 4000 });
     });
 
     it('closing the last session on a user-owned throwaway profile leaves its browser and profile alone', async () => {

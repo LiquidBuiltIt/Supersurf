@@ -661,6 +661,9 @@ export class IPCServer implements SessionHost {
         if (!this.profileRegistry.exists(profile)) {
           throw new Error(`Profile '${profile}' not found. Use profile_create first.`);
         }
+        if (!throwaway && this.profileRegistry.isThrowaway(profile)) {
+          throw new Error(`Profile '${profile}' is a throwaway profile. Use \`throwaway: true\` to get one.`);
+        }
         try {
           const matchmaker = this.bridge.matchmaker;
           const registry = this.profileRegistry;
@@ -691,6 +694,8 @@ export class IPCServer implements SessionHost {
 
           // Bind session to profile
           this.sessions.setProfileId(sessionId, profile);
+          // close() ran with no profile bound, so nothing else will clean this up: take the catch path.
+          if (throwaway && !this.sessions.has(sessionId)) throw new Error('session closed during connect');
 
           // Apply experiment defaults from profile config
           const config = registry.get(profile);
@@ -718,7 +723,10 @@ export class IPCServer implements SessionHost {
             // A spawned Chromium may still run: stop it, then wait for it before deleting chrome-data.
             const pid = this.profileRegistry.getRunningPid(profile);
             if (pid && !this.profileRegistry.isUserOwned(profile)) {
-              try { stopProcess(pid, { tree: true }); } catch {}
+              try {
+                stopProcess(pid, { tree: true });
+                appendPidLog({ action: 'kill', profile, pid, ts: new Date().toISOString() });
+              } catch {}
             }
             this.removeThrowaway(profile, pid);
           }
@@ -730,6 +738,9 @@ export class IPCServer implements SessionHost {
         if (!profile) throw new Error('Profile name is required');
         if (!this.profileRegistry.exists(profile)) {
           throw new Error(`Profile '${profile}' not found. Use profile_create first.`);
+        }
+        if (this.profileRegistry.isThrowaway(profile)) {
+          throw new Error(`Profile '${profile}' is a throwaway profile and cannot be launched.`);
         }
 
         const matchmaker = this.bridge.matchmaker;
