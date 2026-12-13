@@ -34,14 +34,3 @@ export function processArgv(pid: number): string[] | null {
 export function canInspectProcesses(): boolean {
   try { fs.readFileSync('/proc/self/cmdline'); return true; } catch { return false; }
 }
-
-/**
- * The whole environment of a sandboxed playbook child. POSIX: empty. win32: only `SystemRoot`,
- * which Node needs for socket and crypto init [F4]. No credential or config variable, ever.
- */
-export function childEnv(
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
-  return platform === 'win32' && env.SystemRoot ? { SystemRoot: env.SystemRoot } : {};
-}

@@ -27,7 +27,6 @@ import crypto from 'crypto';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
-import { childEnv } from 'shared';
 import type { PlaybookMeta } from '../meta';
 import type { PlaybookErrorType, FailureAt } from '../../playbooks/errors';
 
@@ -442,8 +441,8 @@ export function runPlaybookScript(opts: PlaybookRunOptions): Promise<PlaybookRun
 
     const flags = permissionFlagsFor(process.version, entry.entry);
     const child = spawn(entry.command, [...flags, ...entry.argv], {
-      // No credentials or config; win32 gets SystemRoot only (see childEnv).
-      env: {}, // TEMP F4 probe
+      // No environment: the child must never see credentials or config.
+      env: {},
       // A cwd it has no reason to touch.
       cwd: os.tmpdir(),
       // Pipes only. No 'ipc' — that is why this is spawn and not fork.
