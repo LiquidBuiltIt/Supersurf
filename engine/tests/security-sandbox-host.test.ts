@@ -38,11 +38,13 @@ import { PlaybookCommandError } from '../src/playbooks/errors';
  * substitutes the whole module at resolution time instead.
  */
 let spawnOverride: { command: string; argv: string[] } | null = null;
+let lastSpawnOptions: any = null;
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   return {
     ...actual,
     spawn: (...args: Parameters<typeof actual.spawn>) => {
+      lastSpawnOptions = args[2];
       if (spawnOverride) return actual.spawn(spawnOverride.command, spawnOverride.argv, args[2] as any);
       return (actual.spawn as any)(...args);
     },
@@ -207,6 +209,12 @@ describe('runPlaybookScript', () => {
     expect(res.ok).toBe(true);
     expect(res.result).toEqual({ hi: 1 });
     expect(res.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('spawns the child with an empty environment (no credentials or config)', async () => {
+    const { file, hash } = write('env', `export const meta = { description: 'x' };\nexport default async function () { return 1; }\n`);
+    await runPlaybookScript({ file, hash, params: {}, meta: META, onCommand: noCommands, onLog: noLogs });
+    expect(lastSpawnOptions.env).toEqual({});
   });
 
   it('forwards commands to onCommand verbatim and returns the reply', async () => {
