@@ -51,15 +51,21 @@ describe('replaceFileWith', () => {
   });
 });
 
-// F1: real Windows runtime. A child holds dst open for 200 ms.
+// F1: real Windows runtime. A child holds dst open with an exclusive sharing mode for 200 ms.
+// 0x10000000 is libuv's UV_FS_O_EXLOCK (share mode 0): the open allows no FILE_SHARE_DELETE, so a rename over it must fail.
+const EXLOCK = (fs.constants as Record<string, number>).UV_FS_O_EXLOCK ?? 0x10000000;
+
 describe.skipIf(process.platform !== 'win32')('replaceFile on Windows (real runtime)', () => {
   it('overwrites an existing dst', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-fs-'));
-    const src = path.join(dir, 'a.tmp'); const dst = path.join(dir, 'a');
-    fs.writeFileSync(src, 'new'); fs.writeFileSync(dst, 'old');
-    replaceFile(src, dst);
-    expect(fs.readFileSync(dst, 'utf8')).toBe('new');
-    fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      const src = path.join(dir, 'a.tmp'); const dst = path.join(dir, 'a');
+      fs.writeFileSync(src, 'new'); fs.writeFileSync(dst, 'old');
+      replaceFile(src, dst);
+      expect(fs.readFileSync(dst, 'utf8')).toBe('new');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('survives a short sharing violation', async () => {
@@ -67,16 +73,20 @@ describe.skipIf(process.platform !== 'win32')('replaceFile on Windows (real runt
     const src = path.join(dir, 'a.tmp'); const dst = path.join(dir, 'a');
     fs.writeFileSync(src, 'new'); fs.writeFileSync(dst, 'old');
     const child = spawn(process.execPath, ['-e',
-      `const fs=require('fs');const fd=fs.openSync(${JSON.stringify(dst)},'r');process.stdout.write('open\\n');setTimeout(()=>{fs.closeSync(fd)},200);`]);
-    await new Promise<void>((res) => child.stdout.once('data', () => res()));
-    let firstCode: unknown;
-    try { fs.renameSync(src, dst); } catch (e) { firstCode = (e as NodeJS.ErrnoException).code; }
-    console.log(`F1 first-try error code while dst is held open: ${firstCode ?? 'none (rename succeeded)'}`);
-    if (firstCode === undefined) fs.writeFileSync(src, 'new'); // rename already won; redo for the retry path
-    const exited = new Promise((res) => child.once('exit', res));
-    replaceFile(src, dst);
-    await exited;
-    expect(fs.readFileSync(dst, 'utf8')).toBe('new');
-    fs.rmSync(dir, { recursive: true, force: true });
+      `const fs=require('fs');const fd=fs.openSync(${JSON.stringify(dst)},${EXLOCK}|fs.constants.O_RDONLY);process.stdout.write('open\\n');setTimeout(()=>{fs.closeSync(fd)},200);`]);
+    try {
+      const exited = new Promise((res) => child.once('exit', res));
+      await new Promise<void>((res, rej) => { child.stdout.once('data', () => res()); child.once('exit', () => rej(new Error('child exited before opening dst'))); });
+      let firstCode: string | undefined;
+      try { fs.renameSync(src, dst); } catch (e) { firstCode = (e as NodeJS.ErrnoException).code; }
+      console.log(`F1 first-try error code while dst is held open: ${firstCode}`);
+      expect(['EPERM', 'EBUSY', 'EACCES']).toContain(firstCode);
+      replaceFile(src, dst);
+      await exited;
+      expect(fs.readFileSync(dst, 'utf8')).toBe('new');
+    } finally {
+      child.kill();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
