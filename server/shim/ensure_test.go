@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -145,7 +146,7 @@ func TestEnsureScrubsEnvironment(t *testing.T) {
 			t.Fatalf("daemon env leaked %s*: %s", bad, names)
 		}
 	}
-	if !strings.Contains(names, "HOME") || !strings.Contains(names, "LC_ALL") {
+	if !strings.Contains(names, "HOME") || (runtime.GOOS != "windows" && !strings.Contains(names, "LC_ALL")) {
 		t.Fatalf("daemon env lost HOME/LC_*: %s", names)
 	}
 }
